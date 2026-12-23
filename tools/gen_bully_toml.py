@@ -134,7 +134,7 @@ def generate(
         raise ValueError("Template is missing 'functions = []' placeholder")
     rendered = template.replace("functions = []", format_functions_toml(entries), 1)
     if ppc_output_dir is not None:
-        output_line = re.compile(r'(?m)^out_directory_path\\s*=\\s*"[^"]*"')
+        output_line = re.compile(r'(?m)^out_directory_path\s*=\s*"[^"]*"')
         if not output_line.search(rendered):
             raise ValueError("Template is missing 'out_directory_path'")
         rendered = output_line.sub("out_directory_path = " + json.dumps(str(ppc_output_dir.resolve())), rendered, count=1)

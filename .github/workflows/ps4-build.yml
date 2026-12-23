@@ -177,6 +177,7 @@ jobs:
 
       - name: Vulkan renderer cross-compile and IFUNC check (asset-free)
         run: |
+          PSB="$HOME/ps4kit-build"
           source ~/ps4-kit/toolchain/env.sh
           B="$PSB/build/vulkan-test"
           ps4_cmake -S port/tests/ps4/vulkan-test -B "$B" -G Ninja -DPS4_KIT="$HOME/ps4-kit" -DPS4_KIT_NETFS=OFF \
@@ -195,6 +196,7 @@ jobs:
 
       - name: Bully SE PS4 platform layer and ffmpeg-xenia cross-compile (asset-free)
         run: |
+          PSB="$HOME/ps4kit-build"
           source ~/ps4-kit/toolchain/env.sh
           B="$PSB/build/boot-compile"
           ps4_cmake -S port/tests/ps4/boot-compile -B "$B" -G Ninja -DPS4_KIT="$HOME/ps4-kit" -DPS4_KIT_NETFS=OFF \

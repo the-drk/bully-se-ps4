@@ -7,6 +7,11 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 XEX="${1:-$ROOT/../bully/default.xex}"
 PPC="${2:-$ROOT/../ppc_bully}"
+PPC="$(python3 -c 'import pathlib,sys; print(pathlib.Path(sys.argv[1]).resolve())' "$PPC")"
+ROOT="$(python3 -c 'import pathlib,sys; print(pathlib.Path(sys.argv[1]).resolve())' "$ROOT")"
+case "$PPC/" in
+    "$ROOT/"*) echo "PPC output must be outside the git worktree: $PPC" >&2; exit 1 ;;
+esac
 LOG="/tmp/ppc_bully_recomp.log"
 XENON_DIR="${XENON_RECOMP_DIR:-$ROOT/../XenonRecomp}"
 XENON_COMMIT="ddd128bcca99fe8bfbb99bea583c972351fa6ace"

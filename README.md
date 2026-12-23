@@ -10,7 +10,7 @@ Native PS4 homebrew port effort for *Bully: Scholarship Edition* (Xbox 360, NTSC
 
 ## Status
 
-**Phases 0–2 complete; Phase 3 render build produced and still awaiting first-console validation; Phase 4 code-side timing/audio/input/save work is in place but hardware validation remains open.** Phase 5 yard-soak tooling has been added on the development branch; no playable yard milestone is claimed until the tutorial and 10-minute console soak pass. See [docs/PLAN.md](docs/PLAN.md) for the full 8-phase engineering plan, verified `Default.xex` metadata, and handoff checklist.
+**Phases 0–2 complete; Phase 3 render build produced and still awaiting first-console validation; Phase 4 code-side timing/audio/input/save work is in place but hardware validation remains open.** Phase 5 yard-soak instrumentation and README artwork are being extended on the current development branch; no playable yard milestone is claimed until the tutorial and 10-minute console soak pass. See [docs/PLAN.md](docs/PLAN.md) for the full 8-phase engineering plan, verified `Default.xex` metadata, and handoff checklist.
 
 | Phase | Status | Key Result |
 |---|---|---|

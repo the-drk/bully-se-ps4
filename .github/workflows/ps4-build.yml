@@ -208,7 +208,7 @@ jobs:
           if-no-files-found: error
 
   bully-ps4-pkg:
-    if: github.event_name == 'workflow_dispatch' && (inputs.xex_url != '' || env.HAS_SECRET == 'true')
+    if: github.event_name == 'workflow_dispatch' && inputs.xex_url != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     needs: [ps4-cross-build]

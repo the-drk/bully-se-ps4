@@ -105,6 +105,11 @@ def merge_switch_tables(base_toml: str, overrides: list[dict]) -> str:
             m = re.search(r"(?m)^base\s*=\s*(0x[0-9A-Fa-f]+|\d+)", stripped)
             if m and int(m.group(1), 0) in override_addrs:
                 continue
+            lm = re.search(r"(?m)^labels\s*=\s*\[([^\]]*)\]", stripped)
+            if lm:
+                raw_labels = [tok.strip() for tok in lm.group(1).split(",") if tok.strip()]
+                if any(not (0x82000000 <= int(tok, 0) < 0x83200000) for tok in raw_labels):
+                    continue
             kept_blocks.append(stripped)
     kept_blocks.append("# BullyRecomp verified register overrides (r11 instead of rand() r3)")
     kept_blocks.append(format_switch_tables_toml(overrides))

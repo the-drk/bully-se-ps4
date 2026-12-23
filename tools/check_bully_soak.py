@@ -10,7 +10,7 @@ from pathlib import Path
 
 ALIVE = re.compile(r"progress monitor alive:\s*(\d+)\s+seconds", re.I)
 MEMORY = re.compile(r"memory:\s*heap_live=(\d+)\s*MiB\s+overflow_heaps=(\d+)", re.I)
-DESCRIPTORS = re.compile(r"descriptors:\s*open=(\d+)\s+limit=(\d+)\s+scanned=(\d+)", re.I)
+DESCRIPTORS = re.compile(r"descriptors:\s*valid=(\d+)\s+open=(\d+)\s+limit=(\d+)\s+scanned=(\d+)", re.I)
 
 
 @dataclass(frozen=True)
@@ -42,7 +42,9 @@ def parse_trace(text: str) -> list[Snapshot]:
             continue
         fds = DESCRIPTORS.search(line)
         if fds and elapsed is not None and memory is not None:
-            opened, limit, scanned = map(int, fds.groups())
+            valid, opened, limit, scanned = map(int, fds.groups())
+            if valid != 1:
+                raise ValueError(f"descriptor scan unavailable at {elapsed}s (getrlimit failed)")
             if opened > scanned or scanned > limit:
                 raise ValueError(
                     f"invalid descriptor sample at {elapsed}s: open={opened}, scanned={scanned}, limit={limit}"

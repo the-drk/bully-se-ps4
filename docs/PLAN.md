@@ -121,7 +121,7 @@
 
 ### Phase 5 — Playable Tutorial & Bullworth Academy Yard Soak
 - Complete the opening sequence through the dormitory and Bullworth Academy yard.
-- Asset-free log gate: run `python3 tools/check_bully_soak.py /path/to/boot-trace.log` after the console session. It requires paired progress-heartbeat/memory snapshots spanning at least 600 seconds and enforces configurable peak `heap_live` (default 4608 MiB) and `overflow_heaps` (default 64) limits. Override with `--minimum-seconds`, `--max-heap-mib`, and `--max-overflow-heaps`. This is a telemetry gate, not a substitute for visual/audio/gameplay QA.
+- Asset-free log gate: run `python3 tools/check_bully_soak.py /path/to/boot-trace.log` after the console session. It requires paired progress-heartbeat, memory, and descriptor snapshots spanning at least 600 seconds; enforces peak `heap_live` (4608 MiB), `overflow_heaps` (64), `open_fds` (220), at least 16 free descriptors, a stable descriptor soft limit, complete descriptor scans, and no telemetry gap above 15 seconds (expected monitor cadence is 5 seconds). Override with `--minimum-seconds`, `--max-heap-mib`, `--max-overflow-heaps`, `--max-open-fds`, and `--max-sample-gap`. This is a telemetry gate, not a substitute for visual/audio/gameplay QA.
 - Run a 10+ minute unattended/manual soak monitoring `bully progress`, `bully memory`, and `bully descriptors` in `boot-trace.log`:
   - `heap_live` and `overflow_heaps` remain bounded (tune `ps4memory::kTextureBudgetMiB=384`, `kArenaMiB=256`, `kScratchBytes=4 MiB` if needed).
   - Check open-file count stays below the validator's default 220-fd safety ceiling (with the process soft limit recorded alongside it).
@@ -244,3 +244,14 @@ Last updated at commit `dccc732` on `main`.
 - Extended the PS4 progress monitor to sample open file descriptors using `getrlimit(RLIMIT_NOFILE)` + `fcntl(F_GETFD)`, emitting `descriptors: open=… limit=… scanned=…` every telemetry interval. The scan is capped at 4096 descriptors.
 - Extended `tools/check_bully_soak.py` and synthetic tests to require paired memory + descriptor samples and enforce a default 220-open-fd safety ceiling in addition to heap/overflow limits.
 - Hardware acceptance is still pending: confirm Orbis supports the descriptor scan path as linked, then capture real tutorial/yard traces. No gameplay milestone is marked complete.
+
+
+---
+
+## Continuation Update — 2026-12-23 (Phase 5 soak-gate hardening)
+
+- PR #3 is merged. README status now reflects that descriptor telemetry and the project icon are present on `main`.
+- Tightened `tools/check_bully_soak.py`: rejects incomplete descriptor scans, telemetry gaps above 15 seconds, non-increasing sample timestamps, changes to the process descriptor soft limit, and less than 16 descriptors of headroom.
+- Added regression cases for telemetry gaps, descriptor-limit changes, low headroom, and partial scans. The default 10-minute duration and heap/overflow/FD ceilings remain unchanged.
+- GitHub Actions runs following PR #3 show failed conclusions with zero jobs and zero check-runs. This does not identify a compiler/test failure; workflow dispatch/configuration needs separate repository-side diagnosis.
+- No real PS4 trace has yet been supplied, so no yard soak is claimed to pass.

@@ -1,4 +1,4 @@
-// Actual MW3 guest code: untimed rendering alpha, bounded headless probe.
+// Bully SE PS4 entry point: untimed rendering alpha, bounded headless probe.
 #include "run.h"
 #include "platform.h"
 #include "ps4_kit_diag.h"

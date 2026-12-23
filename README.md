@@ -2,6 +2,10 @@
 
 Native PS4 homebrew port effort for *Bully: Scholarship Edition* (Xbox 360, NTSC-U, Title ID `5454081A`, Media ID `0867AD86`), built on the **XenonRecomp + C++20 Xbox 360 runtime + `ps4-kit` + Mesa 26.0.8 RADV** pipeline proven in [`mw3-recomp`](https://github.com/the-drk/mw3-recomp) and [`waw-ps4`](https://github.com/the-drk/waw-ps4), incorporating reverse-engineered *Bully* binary findings from [`BullyRecomp`](https://github.com/coole42-pixel/BullyRecomp).
 
+![Bully: Scholarship Edition — PS4 project icon](docs/media/ps4/bully-se-ps4-icon.svg)
+
+*Custom Bullworth crest artwork · 512 × 512 master artwork; the FPKG build generates the PS4-compatible PNG automatically.*
+
 > **No game files included.** You must supply your own legally dumped *Bully: Scholarship Edition* Xbox 360 disc (`default.xex` or `.iso`). Never commit copyrighted executables, assets, ISOs, or generated C++ files.
 
 ## Status
@@ -25,8 +29,8 @@ Native PS4 homebrew port effort for *Bully: Scholarship Edition* (Xbox 360, NTSC
 - `runtime/` — Extracted generic Xbox 360 kernel, Xenos PM4 → SPIR-V Vulkan renderer, XAudio2/XMA decoder, and `runtime/ps4/` Orbis backend (CoD/IW-specific gameplay patches stripped).
 - `runtime/bully_hooks.cpp` — Bully-specific hook module gated behind `BULLY_USE_GUEST_HOOKS`.
 - `tools/check_bully_xex.py` — Validates XEX2 magic, Title ID `5454081A`, Media ID `0867AD86`, and optional SHA-256.
-- `tools/check_bully_soak.py` — Checks a PS4 `boot-trace.log` for a 10-minute memory-soak window and configurable heap/overflow bounds.
-- `tools/render_bully_icon.py` — Generates the native 512×512 Bully crest icon used in the FPKG; the package script no longer falls back to a generic kit icon.
+- `tools/check_bully_soak.py` — Checks a PS4 `boot-trace.log` for a 10-minute memory-soak window and configurable heap/overflow/file-descriptor bounds.
+- `tools/render_bully_icon.py` — Generates the native 512×512 Bully crest PNG used in the FPKG. The README preview source is `docs/media/ps4/bully-se-ps4-icon.svg`.
 - `tools/gen_bully_toml.py` — Merges `config/bully-*.toml` and `XenonAnalyse` output into XenonRecomp `config/BULLY.toml` + `config/BULLY_switch_tables.toml`.
 - `tools/patch_xenonrecomp_db16cyc.py` — Ensures `XenonRecomp` emits `__builtin_ia32_pause()` for `db16cyc` (`0x7FFFFB78`).
 - `tools/recomp_bully.sh` — Host recompilation pipeline (`XenonAnalyse` → `gen_bully_toml.py` → `XenonRecomp`).
@@ -60,8 +64,10 @@ bash tools/build_ps4_boot.sh
 # Package BLYT00001 locally (never publish builds containing game-derived code)
 bash tools/ps4/package-bully.sh
 
-# After a PS4 yard run, validate the 10-minute memory soak from its trace:
+# After a PS4 yard run, validate the 10-minute memory + descriptor soak from its trace:
 python3 tools/check_bully_soak.py /path/to/boot-trace.log
+# Optional stricter file-descriptor ceiling:
+python3 tools/check_bully_soak.py /path/to/boot-trace.log --max-open-fds 200
 ```
 
 On the PS4, place extracted disc files in `/data/bully-se-ps4/game/` (or drop your `.iso` in `/data/bully-se-ps4/`). Optional marker files:

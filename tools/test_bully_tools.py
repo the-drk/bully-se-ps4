@@ -133,8 +133,8 @@ class BullySoakTests(unittest.TestCase):
 
     def test_rejects_short_soak_and_heap_or_fd_growth(self) -> None:
         snapshots = [
-            check_bully_soak.Snapshot(0, 1000, 1, 42, 256),
-            check_bully_soak.Snapshot(300, 4700, 70, 238, 256),
+            check_bully_soak.Snapshot(0, 1000, 1, 42, 256, 256),
+            check_bully_soak.Snapshot(300, 4700, 70, 238, 256, 256),
         ]
         errors = check_bully_soak.validate(snapshots)
         self.assertTrue(any("requires at least 600s" in item for item in errors))
@@ -157,6 +157,34 @@ class BullySoakTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(ValueError, "descriptor scan unavailable"):
             check_bully_soak.parse_trace(trace)
+
+
+    def test_rejects_missing_telemetry_interval(self) -> None:
+        snapshots = [
+            check_bully_soak.Snapshot(0, 1000, 1, 42, 256, 256),
+            check_bully_soak.Snapshot(30, 1000, 1, 42, 256, 256),
+        ]
+        errors = check_bully_soak.validate(snapshots, minimum_seconds=1)
+        self.assertTrue(any("telemetry gap is 30s" in item for item in errors))
+
+    def test_rejects_descriptor_limit_change_and_low_headroom(self) -> None:
+        snapshots = [
+            check_bully_soak.Snapshot(0, 1000, 1, 240, 256, 256),
+            check_bully_soak.Snapshot(5, 1000, 1, 245, 250, 250),
+        ]
+        errors = check_bully_soak.validate(snapshots, minimum_seconds=1)
+        self.assertTrue(any("soft limit changed" in item for item in errors))
+        self.assertTrue(any("headroom" in item for item in errors))
+
+    def test_rejects_incomplete_descriptor_scan(self) -> None:
+        trace = (
+            "Bully progress monitor alive: 0 seconds\\n"
+            "Bully memory: heap_live=100 MiB overflow_heaps=1\\n"
+            "Bully descriptors: valid=1 open=42 limit=8192 scanned=4096"
+        )
+        with self.assertRaisesRegex(ValueError, "incomplete descriptor scan"):
+            check_bully_soak.parse_trace(trace)
+
 
 if __name__ == "__main__":
     unittest.main()

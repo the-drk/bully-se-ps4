@@ -12,7 +12,7 @@ on:
       - 'config/**'
       - 'runtime/**'
       - 'tests/**'
-      - 'third_party/ffmpeg-xenia/**'
+      - 'third_party/**'
       - 'tools/**'
 
 permissions:

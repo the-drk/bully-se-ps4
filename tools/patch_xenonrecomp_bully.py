@@ -124,7 +124,23 @@ def patch_file(path: Path) -> str:
         raise ValueError("Missing PPC_INST_VCFPUXWS128 anchor")
     text = text.replace(old_vctuxs, "    case PPC_INST_VCTUXS:\n    case PPC_INST_VCFPUXWS128:\n", 1)
 
-    # 3. Insert EXTRA_CASES right before PPC_INST_VMAXSW
+    # 3. Emit CR6 mask for PPC_INST_VCMPGTUH when RC bit ('.') is set
+    old_vcmpgtuh = (
+        '    case PPC_INST_VCMPGTUH:\n'
+        '        println("\\tsimde_mm_store_si128((simde__m128i*){}.u8, simde_mm_cmpgt_epu16(simde_mm_load_si128((simde__m128i*){}.u16), simde_mm_load_si128((simde__m128i*){}.u16)));", v(insn.operands[0]), v(insn.operands[1]), v(insn.operands[2]));\n'
+        '        break;\n'
+    )
+    new_vcmpgtuh = (
+        '    case PPC_INST_VCMPGTUH:\n'
+        '        println("\\tsimde_mm_store_si128((simde__m128i*){}.u8, simde_mm_cmpgt_epu16(simde_mm_load_si128((simde__m128i*){}.u16), simde_mm_load_si128((simde__m128i*){}.u16)));", v(insn.operands[0]), v(insn.operands[1]), v(insn.operands[2]));\n'
+        '        if (strchr(insn.opcode->name, \'.\'))\n'
+        '            println("\\t{}.setFromMask(simde_mm_load_si128((simde__m128i*){}.u8), 0xFFFF);", cr(6), v(insn.operands[0]));\n'
+        '        break;\n'
+    )
+    if old_vcmpgtuh in text:
+        text = text.replace(old_vcmpgtuh, new_vcmpgtuh, 1)
+
+    # 4. Insert EXTRA_CASES right before PPC_INST_VMAXSW
     anchor = "    case PPC_INST_VMAXSW:\n"
     if anchor not in text:
         raise ValueError("Missing PPC_INST_VMAXSW anchor")

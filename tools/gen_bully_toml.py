@@ -18,6 +18,7 @@ BOUNDARY_FILES = (
     "bully-static-initializers.toml",
     "bully-audio-vtables.toml",
     "bully-interface-vtables.toml",
+    "bully-fixbounds.toml",
 )
 SWITCH_FILE = "bully-switch-tables.toml"
 

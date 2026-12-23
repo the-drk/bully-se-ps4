@@ -28,8 +28,10 @@
 #if defined(AW_TITLE_TU17) || defined(BO3_TITLE)
 #include "../kernel/kernel.h"
 #endif
+#if defined(MW2_ANDROID) || defined(MW3_PS4_BOOT)
 #ifdef MW2_ANDROID
 #include "../android/android.h"
+#endif
 #include "../kernel/volume.h"
 #include "../../launcher/disc.h"
 #include "../../launcher/package.h"
@@ -241,7 +243,7 @@ namespace
         return Installed::Yes;
     }
 
-#ifdef MW2_ANDROID
+#if defined(MW2_ANDROID) || defined(MW3_PS4_BOOT)
     struct Title { const char* xex; const char* sha256; const char* disc; };
 #ifdef BULLY_TITLE
     constexpr uint32_t kTitleId = 0x5454081A;
@@ -1105,7 +1107,7 @@ bool install::Installed()
 
 void install::CancelInstall()
 {
-#ifdef MW2_ANDROID
+#if defined(MW2_ANDROID) || defined(MW3_PS4_BOOT)
     std::lock_guard lock(g_installLock);
     if (g_installing) g_installing->cancel = true;
 #endif
@@ -1113,7 +1115,7 @@ void install::CancelInstall()
 
 bool install::InstallFrom(const fs::path& from, std::string& error, Report report, void* user, bool link)
 {
-#ifdef MW2_ANDROID
+#if defined(MW2_ANDROID) || defined(MW3_PS4_BOOT)
     const bool ok = Supervised(report, user, error, [&](Progress& progress) { return Install(from, progress, error, link); });
     if (!ok && error.empty()) error = "The game could not be installed.";
     if (ok) LOGI("install: done, into %s", Utf8(fs::absolute(g_gameFolder)).c_str());

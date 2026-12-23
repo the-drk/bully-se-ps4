@@ -71,8 +71,8 @@ class GenBullyTomlTests(unittest.TestCase):
     def test_loads_all_bully_recomp_overrides(self) -> None:
         entries = gen_bully_toml.load_function_boundaries(ROOT / "config")
         switches = gen_bully_toml.load_switch_tables(ROOT / "config")
-        # 10 function-boundaries + 22 static-initializers + 14 audio-vtables + 7 interface-vtables = 53
-        self.assertEqual(len(entries), 53)
+        # 10 function-boundaries + 22 static-initializers + 14 audio-vtables + 7 interface-vtables + 111 fixbounds = 164
+        self.assertEqual(len(entries), 164)
         self.assertEqual(len(switches), 2)
         self.assertEqual({s["address"] for s in switches}, {0x8235E4A0, 0x8234C9B8})
         self.assertTrue(all(s["register"] == 11 for s in switches))
@@ -96,7 +96,7 @@ class GenBullyTomlTests(unittest.TestCase):
                 base_switches=base_path,
                 crt_overrides={"setjmp_address": "0x82123456"},
             )
-            self.assertEqual(n_f, 53)
+            self.assertEqual(n_f, 164)
             self.assertEqual(n_s, 2)
             toml_text = out_toml.read_text(encoding="utf-8")
             sw_text = out_sw.read_text(encoding="utf-8")

@@ -6,7 +6,14 @@ Native PS4 homebrew port effort for *Bully: Scholarship Edition* (Xbox 360, NTSC
 
 ## Status
 
-**Phase 0 — Asset-free foundation & CI.** See [docs/PLAN.md](docs/PLAN.md) for the full 8-phase engineering plan to reach a working playable PS4 build (`BLYT00001`).
+**Phase 0, Phase 1, and Phase 2 complete** (`check-oelf: segments OK`, headless `BLYT00001` v`00.01` built locally; **Phase 3** `BULLY_PS4_RENDER=ON` Mesa 26.0.8 RADV / VideoOut bring-up in progress). See [docs/PLAN.md](docs/PLAN.md) for the full 8-phase engineering plan, verified `Default.xex` metadata, and agent handoff checklist.
+
+| Phase | Status | Key Result |
+|---|---|---|
+| **0 — Foundation & CI** | Done | Asset-free runtime, host tests (12/12), GitHub Actions `ps4-build` green |
+| **1 — Recompilation** | Done | `XenonRecomp` exit `0`, **0** unrecognized ops (18 VMX/CR added), **0** `vcmpgtuh.` warnings, `164` boundaries, `2,748/2,748` static initializers |
+| **2 — Headless PS4 Boot Build** | Done | `175` imports (`146` impl / `29` stubbed), `eboot.bin` (42 MB, `check-oelf: segments OK`), `BLYT00001` v`00.01` (93 MB) w/ PS4 `.iso` auto-extraction |
+| **3 — RADV Render Build & HW Bring-up** | In progress | Linking Mesa 26.0.8 RADV + VideoOut (`BULLY_PS4_RENDER=ON`) |
 
 ## Repository Layout
 

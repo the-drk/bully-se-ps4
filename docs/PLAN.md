@@ -171,3 +171,46 @@
 
 1. Watch GitHub Actions `ps4-build.yml` run to verify the asset-free PS4 cross-compile (`kit-test`, `vulkan-test` with zero IFUNC, `boot-compile`) and host ASan/UBSan test suite.
 2. Supply your legally dumped *Bully: Scholarship Edition* (Xbox 360 NTSC-U, `5454081A`) `default.xex` locally (outside git) and execute Phase 1 (`tools/check_bully_xex.py` + `tools/recomp_bully.sh`).
+
+---
+
+## Current Verified Progress (Agent Handoff State)
+
+Last updated at commit `dccc732` on `main`.
+
+### Verified Retail Input (`Default.xex` — kept strictly outside git)
+- **Original PE:** `BullyXbox360_Final.exe` (XDK `2.0.6534.64`)
+- **Title ID / Media ID:** `0x5454081A` (`TT-2074`) / `0x0867AD86` (NTSC-U, Version `1`)
+- **SHA-256:** `4d84dfb366a07d562969b03b550f7cde4c436e59c4ca457f4c6ca1ad932b069e`
+- **Entry Point:** `0x828BE1A0` (`T_ENTRY_POINT`)
+- **Memory Layout:** `PPC_IMAGE_BASE=0x82000000`, `PPC_IMAGE_SIZE=0x1160000` (`18.2 MB`), `PPC_CODE_BASE=0x82190000`, `PPC_CODE_SIZE=0xA5A330` — lookup table ends at `0x84614660`, safely below `guest::kHeapBase=0x85000000`.
+- **Static Libraries:** `LIBCPMT`, `VCOMP`, `XMEDIA`, `XNET`, `XACT`, `XAUD`, `XONLINE`, `XAPILIB`, `XBOXKRNL`, `D3D9`, `D3DX9`, `XGRAPHC`, `X3DAUD` (`2.0.6534.64`).
+
+### Verified Phase 1 Results
+- **CRT / EH helpers (`config/BULLY.toml.template`):**
+  - `savegprlr_14=0x8289DFB0`, `restgprlr_14=0x8289E000`
+  - `savefpr_14=0x8289F440`, `restfpr_14=0x8289F48C`
+  - `savevmx_14=0x828A4EE0`, `restvmx_14=0x828A5178`
+  - `savevmx_64=0x828A4F74`, `restvmx_64=0x828A520C`
+  - `longjmp=0x828A3780`, `setjmp=0x828A3AA4`
+- **XboxKrnl data imports (`runtime/title.h`):**
+  - `XboxHardwareInfo=0x82000694` (`0x156`), `KeDebugMonitorData=0x82000754` (`0x059`), `XexExecutableModuleHandle=0x82000788` (`0x193`), `XboxKrnlVersion=0x820007AC` (`0x158`), `VdGlobalDevice=0x8200087C` (`0x1BE`), `KeCertMonitorData=0x82000890` (`0x266`), `VdGpuClockInMHz=0x820008D8` (`0x1C0`), `VdHSIOCalibrationLock=0x820008E8` (`0x1C1`).
+  - Note: `ord 0x095` (`KeTimeStampBundle`) is not imported in XDK 6534 (`T_DATA_TimeStampBundlePtr=0x0`).
+- **Missing XDK 6534 instructions added (`tools/patch_xenonrecomp_bully.py`):** 18 ops (`vaddsws`, `vmaxsh`, `vminsh`, `vandc`, `vctuxs`, `vcmpgtsh`/`vcmpgtsh.`, `vcmpgtsw.`, `vslo`/`vslo128`, `vpkswus`, `vpkuhus`, `vaddsbs`, `vrlh`, `vsububm`, `vsrab`, `cror`, `crorc`) + `vcmpgtuh.` RC-bit `cr6.setFromMask`.
+- **Boundary overrides (`config/bully-*.toml`):** `164` total (`10` function-boundaries, `22` static-initializers, `14` audio-vtables, `7` interface-vtables, `111` `bully-fixbounds.toml`) + `2` switch-table register fixes (`r11`). False-positive `0x823F8B80` filtered in `tools/gen_bully_toml.py`.
+- **Output:** `257` files, `64,406` functions, `2,748/2,748` static initializers mapped, **`0`** unrecognized instructions, **`0`** `vcmpgtuh.` warnings, **`0`** real switch errors.
+
+### Verified Phase 2 Results
+- **Kernel/XAM imports (`tools/extract_kernel_imports.py`):** `175` unique (`146` implemented in `runtime/kernel/*.cpp`, `29` auto-stubbed in `stubs_generated.cpp`).
+- **PS4 `.iso` auto-extraction:** enabled in `runtime/install/install.cpp` (`defined(MW2_ANDROID) || defined(MW3_PS4_BOOT)`) matching WaW/MW3.
+- **Headless build:** `eboot.bin` (`42 MB`, `check-oelf: segments OK`), `IV0000-BLYT00001_00-BULLYBOOT0000000.pkg` (`93 MB`).
+- **GitHub Actions:** `ps4-build` workflow green on `main` (host tests + asset-free PS4 cross-build + `vulkan-test` zero-IFUNC gate).
+
+### Exact Next Steps for Continuing Agents
+1. **Finish Phase 3 (`BULLY_RENDER=ON`):** Link Mesa 26.0.8 RADV / VideoOut into `bully_ps4_boot` (`BLYT00001` v`00.02`), verify `check-oelf` and zero `IFUNC` symbols.
+2. **First PS4 Hardware Boot:** Install `BLYT00001` on GoldHEN PS4, place extracted files in `/data/bully-se-ps4/game/` (or drop NTSC-U `.iso` into `/data/bully-se-ps4/`), pull `/data/bully-se-ps4/boot-trace.log` and `bully-boot.log`.
+3. **Triage first-boot logs:**
+   - Capture the numeric `infoClass` of `XFileXctdCompressionInformation` and pass/hardcode `BULLY_REJECT_FILE_INFO_CLASS`.
+   - Implement any critical calls among the `29` auto-stubbed imports (`ExAllocatePoolTypeWithTag`/`ExFreePool`, `RtlUpcaseUnicodeChar`, `NtQueueApcThread`, etc.) if hit during boot.
+   - Verify `XAUD` audio (`BULLY_AUDIO_CORE=4` default; test `/data/bully-se-ps4/xaudio-core0` if needed).
+   - Verify Gamebryo reverse-Z/depth rendering, `kPiecewiseReadBack`, 1024×1024 shadow map, and 30 fps vs 60 fps pacing.

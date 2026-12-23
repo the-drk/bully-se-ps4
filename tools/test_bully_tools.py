@@ -106,6 +106,20 @@ class GenBullyTomlTests(unittest.TestCase):
             self.assertIn("r = 11", sw_text)
             self.assertNotIn("r = 3", sw_text)
 
+    def test_writes_requested_ppc_output_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            output = tmp_path / "custom ppc output"
+            out_toml = tmp_path / "BULLY.toml"
+            out_sw = tmp_path / "BULLY_switch_tables.toml"
+            gen_bully_toml.generate(
+                ROOT / "config", ROOT / "config" / "BULLY.toml.template",
+                out_toml, out_sw, ppc_output_dir=output,
+            )
+            import tomllib
+            generated = tomllib.loads(out_toml.read_text(encoding="utf-8"))
+            self.assertEqual(generated["main"]["out_directory_path"], str(output.resolve()))
+
 
 class Db16cycPatcherTests(unittest.TestCase):
     def test_patches_grouped_and_is_idempotent(self) -> None:

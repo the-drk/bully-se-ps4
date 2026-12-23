@@ -3,6 +3,22 @@ name: ps4-build
 
 on:
   workflow_dispatch:
+    inputs:
+      xex_url:
+        description: 'Direct HTTPS URL to your legal Bully SE Default.xex (or zip); never committed'
+        required: false
+        type: string
+      render:
+        description: 'Enable Mesa RADV rendering (ON or OFF)'
+        required: false
+        default: 'OFF'
+        type: choice
+        options: ['OFF', 'ON']
+      version:
+        description: 'PKG version (XX.YY)'
+        required: false
+        default: '00.01'
+        type: string
   push:
     branches: [main]
     paths:
@@ -178,4 +194,98 @@ jobs:
         with:
           name: bully-vulkan-test
           path: out-vulkan/*.pkg
+          if-no-files-found: error
+
+  bully-ps4-pkg:
+    if: github.event_name == 'workflow_dispatch' && (inputs.xex_url != '' || env.HAS_SECRET == 'true')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    needs: [ps4-cross-build]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: port
+
+      - uses: actions/checkout@v4
+        with:
+          repository: the-drk/ps4-kit
+          ref: e06a0151b4cf139b4184152061d57d43a1476cd9
+          path: ps4-kit
+
+      - name: Host tools (clang 18 + clang 21)
+        run: |
+          wget -qO llvm.sh https://apt.llvm.org/llvm.sh
+          sudo bash llvm.sh 21
+          sudo apt-get install -y clang-18 lld-21 llvm-21 ninja-build cmake glslang-tools pkg-config python3-venv ccache unzip curl
+
+      - name: Restore OpenOrbis SDK
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/pacbrew-cache
+          key: ps4-sdk-v1-${{ runner.os }}-${{ runner.arch }}-pacbrew
+          fail-on-cache-miss: true
+
+      - name: Restore built PS4 dependencies
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/ps4kit-build/sysroot
+            ~/ps4kit-build/build/mesa
+            ~/ps4kit-build/src/mesa
+            ~/ps4kit-build/src/libdrm
+            ~/ps4kit-build/mesa-venv
+            ~/ps4kit-build/mesa-pkgconfig
+            ~/ps4kit-build/mesa-ps4-cross.ini
+            ~/ps4kit-build/host-tools
+          key: ps4-deps-v1-${{ runner.os }}-${{ runner.arch }}-clang21-llvm21.1.6-ps4-sdk-v1-${{ runner.os }}-${{ runner.arch }}-pacbrew-${{ hashFiles('ps4-kit/toolchain/**', 'ps4-kit/gpu/**', 'ps4-kit/ps4-kit.cmake') }}
+          fail-on-cache-miss: true
+
+      - name: Install cached SDK and prepare kit
+        run: |
+          sudo mkdir -p /opt
+          sudo ln -s "$HOME/pacbrew-cache" /opt/pacbrew
+          ln -s "$GITHUB_WORKSPACE/ps4-kit" "$HOME/ps4-kit"
+          chmod +x ps4-kit/toolchain/*.sh ps4-kit/gpu/*.sh ps4-kit/scripts/*.sh
+          sed -i "s/foreach (fn openat fstatat/foreach (fn getaddrinfo openat fstatat/" ps4-kit/ps4-kit.cmake
+
+      - name: Download user-supplied XEX into runner temp (never committed)
+        env:
+          XEX_URL: ${{ inputs.xex_url }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/bully"
+          curl -fSL "$XEX_URL" -o "$RUNNER_TEMP/bully/input.bin"
+          if file "$RUNNER_TEMP/bully/input.bin" | grep -qi zip; then
+            unzip -o "$RUNNER_TEMP/bully/input.bin" -d "$RUNNER_TEMP/bully"
+            rm -f "$RUNNER_TEMP/bully/input.bin"
+          else
+            mv "$RUNNER_TEMP/bully/input.bin" "$RUNNER_TEMP/bully/Default.xex"
+          fi
+          XEX=$(find "$RUNNER_TEMP/bully" -maxdepth 2 -iname '*.xex' | head -n 1)
+          test -n "$XEX"
+          cp "$XEX" "$RUNNER_TEMP/bully/Default.xex" 2>/dev/null || true
+          python3 port/tools/check_bully_xex.py "$RUNNER_TEMP/bully/Default.xex"
+
+      - name: Recompile Bully SE via XenonRecomp
+        env:
+          XENON_RECOMP_DIR: ${{ runner.temp }}/XenonRecomp
+        run: |
+          bash port/tools/recomp_bully.sh "$RUNNER_TEMP/bully/Default.xex" "$RUNNER_TEMP/ppc_bully"
+          python3 port/tools/extract_kernel_imports.py "$RUNNER_TEMP/ppc_bully" -o "$RUNNER_TEMP/ppc_bully/kernel_imports.txt"
+
+      - name: Cross-build bully_ps4_boot and package BLYT00001
+        env:
+          BULLY_PPC_DIR: ${{ runner.temp }}/ppc_bully
+          BULLY_XEX: ${{ runner.temp }}/bully/Default.xex
+          BULLY_SIMDE: ${{ runner.temp }}/XenonRecomp/thirdparty/simde
+          BULLY_RENDER: ${{ inputs.render || 'OFF' }}
+          BULLY_VERSION: ${{ inputs.version || '00.01' }}
+        run: |
+          bash port/tools/build_ps4_boot.sh
+          bash port/tools/ps4/package-bully.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bully-se-ps4-pkg-${{ inputs.version || '00.01' }}
+          path: ~/ps4kit-build/out/bully-${{ inputs.version || '00.01' }}/*.pkg
+          retention-days: 1
           if-no-files-found: error

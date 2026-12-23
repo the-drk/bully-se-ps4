@@ -126,7 +126,7 @@ class BullySoakTests(unittest.TestCase):
         for seconds in range(0, 601, 60):
             lines.append(f"Bully progress monitor alive: {seconds} seconds")
             lines.append(f"Bully memory: heap_live=1024 MiB overflow_heaps=2; heap report")
-        snapshots = check_bully_soak.parse_trace("\\n".join(lines))
+        snapshots = check_bully_soak.parse_trace("\n".join(lines))
         self.assertEqual(len(snapshots), 11)
         self.assertEqual(check_bully_soak.validate(snapshots), [])
 
@@ -143,7 +143,7 @@ class BullySoakTests(unittest.TestCase):
     def test_rejects_elapsed_clock_rollback(self) -> None:
         with self.assertRaises(ValueError):
             check_bully_soak.parse_trace(
-                "Bully progress monitor alive: 120 seconds\\n"
+                "Bully progress monitor alive: 120 seconds\n"
                 "Bully progress monitor alive: 60 seconds"
             )
 

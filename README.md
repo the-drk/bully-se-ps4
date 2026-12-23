@@ -26,7 +26,7 @@ Native PS4 homebrew port effort for *Bully: Scholarship Edition* (Xbox 360, NTSC
 - `docs/PLAN.md` — Full 8-phase porting plan, exit criteria, risks, and Jaguar optimization roadmap.
 - `config/bully-*.toml` — 53 verified function boundary overrides (10 boundaries, 22 static initializers in `0x82BF0014..0x82BF2B30`, 14 audio vtables, 7 interface vtables), 2 `rand()*N/32767` switch-table register fixes (`r11`), and hook references (`VdSwap` `0x828E6D84`, motion blur `0x82310DE8`, heap locks, GPU-fence spins).
 - `config/BULLY.toml.template` — XenonRecomp config template (Phase 1 CRT/setjmp/longjmp placeholders).
-- `runtime/` — Extracted generic Xbox 360 kernel, Xenos PM4 → SPIR-V Vulkan renderer, XAudio2/XMA decoder, and `runtime/ps4/` Orbis backend (CoD/IW-specific gameplay patches stripped).
+- `runtime/` — Extracted generic Xbox 360 kernel, Xenos PM4 → SPIR-V Vulkan renderer, XAudio2/XMA decoder, and `runtime/ps4/` Orbis backend (CoD/IW-specific gameplay patches stripped). The PS4 executable carries explicit `BULLY_TITLE`, `BULLY_PS4_BOOT`, and (render builds) `BULLY_PS4_RENDER` identity; legacy `MW3_PS4_*` defines remain only where shared runtime code still consumes them.
 - `runtime/bully_hooks.cpp` — Bully-specific hook module gated behind `BULLY_USE_GUEST_HOOKS`.
 - `tools/check_bully_xex.py` — Validates XEX2 magic, Title ID `5454081A`, Media ID `0867AD86`, and optional SHA-256.
 - `tools/check_bully_soak.py` — Checks a PS4 `boot-trace.log` for a 10-minute memory-soak window and configurable heap/overflow/file-descriptor bounds, sample continuity, complete descriptor scans, and FD headroom.

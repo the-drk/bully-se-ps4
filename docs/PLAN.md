@@ -122,9 +122,9 @@
 ### Phase 5 — Playable Tutorial & Bullworth Academy Yard Soak
 - Complete the opening sequence through the dormitory and Bullworth Academy yard.
 - Asset-free log gate: run `python3 tools/check_bully_soak.py /path/to/boot-trace.log` after the console session. It requires paired progress-heartbeat/memory snapshots spanning at least 600 seconds and enforces configurable peak `heap_live` (default 4608 MiB) and `overflow_heaps` (default 64) limits. Override with `--minimum-seconds`, `--max-heap-mib`, and `--max-overflow-heaps`. This is a telemetry gate, not a substitute for visual/audio/gameplay QA.
-- Run a 10+ minute unattended/manual soak monitoring `bully progress` and `bully memory` in `boot-trace.log`:
+- Run a 10+ minute unattended/manual soak monitoring `bully progress`, `bully memory`, and `bully descriptors` in `boot-trace.log`:
   - `heap_live` and `overflow_heaps` remain bounded (tune `ps4memory::kTextureBudgetMiB=384`, `kArenaMiB=256`, `kScratchBytes=4 MiB` if needed).
-  - Check open-file count stays well below PS4's ~250 fd limit.
+  - Check open-file count stays below the validator's default 220-fd safety ceiling (with the process soft limit recorded alongside it).
   - Check for missing textures, inverted faces, depth fighting, audio dropouts, or thread starvation (enable `ps4_kit_start_starvation_guard()` if strict Orbis priority starves a streaming thread).
 
 ### Phase 6 — Full Campus, Interiors, Missions & Regression Suite
@@ -233,3 +233,14 @@ Last updated at commit `dccc732` on `main`.
 - Added `tools/render_bully_icon.py`, a dependency-free 512×512 crest renderer, and wired it into `tools/ps4/package-bully.sh` so the FPKG receives a project-specific `sce_sys/icon0.png`.
 - Still blocked on physical PS4 evidence: first rendered boot, playable tutorial/yard, file-descriptor headroom, stable memory over 10+ minutes, audio/input/save checks, and any crash/visual defect triage. No Phase 5 gameplay completion is claimed.
 - The latest Actions run on `main` reports failure, but GitHub currently exposes no jobs/check-runs for that run; the failure cause cannot be diagnosed from the available run metadata. Re-run CI after this branch's host-test changes and inspect runner logs before attributing it to source.
+
+
+---
+
+## Continuation Update — 2026-12-23 (Phase 5 telemetry + visible artwork)
+
+- PR #2 is merged to `main`. The earlier README omitted an actual image embed, so the crest existed only as a package-generation script and was not visible on the repository landing page.
+- Added `docs/media/ps4/bully-se-ps4-icon.svg` as the visible 512×512 master artwork and embedded it near the top of README. The FPKG continues to generate the corresponding PNG at package time.
+- Extended the PS4 progress monitor to sample open file descriptors using `getrlimit(RLIMIT_NOFILE)` + `fcntl(F_GETFD)`, emitting `descriptors: open=… limit=… scanned=…` every telemetry interval. The scan is capped at 4096 descriptors.
+- Extended `tools/check_bully_soak.py` and synthetic tests to require paired memory + descriptor samples and enforce a default 220-open-fd safety ceiling in addition to heap/overflow limits.
+- Hardware acceptance is still pending: confirm Orbis supports the descriptor scan path as linked, then capture real tutorial/yard traces. No gameplay milestone is marked complete.

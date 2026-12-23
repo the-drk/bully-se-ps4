@@ -125,14 +125,13 @@ class BullySoakTests(unittest.TestCase):
         lines = []
         for seconds in range(0, 601, 60):
             lines.append(f"Bully progress monitor alive: {seconds} seconds")
-            lines.append(f"Bully memory: heap_live=1024 MiB overflow_heaps=2; heap report\\n"
-                "Bully descriptors: open=42 limit=256 scanned=256")
-            lines.append("Bully descriptors: open=42 limit=256 scanned=256")
+            lines.append("Bully memory: heap_live=1024 MiB overflow_heaps=2; heap report")
+            lines.append("Bully descriptors: valid=1 open=42 limit=256 scanned=256")
         snapshots = check_bully_soak.parse_trace("\n".join(lines))
         self.assertEqual(len(snapshots), 11)
         self.assertEqual(check_bully_soak.validate(snapshots), [])
 
-    def test_rejects_short_soak_and_heap_growth(self) -> None:
+    def test_rejects_short_soak_and_heap_or_fd_growth(self) -> None:
         snapshots = [
             check_bully_soak.Snapshot(0, 1000, 1, 42, 256),
             check_bully_soak.Snapshot(300, 4700, 70, 238, 256),
@@ -150,6 +149,14 @@ class BullySoakTests(unittest.TestCase):
                 "Bully progress monitor alive: 60 seconds"
             )
 
+    def test_rejects_unavailable_descriptor_probe(self) -> None:
+        trace = (
+            "Bully progress monitor alive: 0 seconds\n"
+            "Bully memory: heap_live=100 MiB overflow_heaps=1\n"
+            "Bully descriptors: valid=0 open=0 limit=0 scanned=0"
+        )
+        with self.assertRaisesRegex(ValueError, "descriptor scan unavailable"):
+            check_bully_soak.parse_trace(trace)
 
 if __name__ == "__main__":
     unittest.main()

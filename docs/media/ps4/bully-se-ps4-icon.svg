@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+  <title id="title">Bully Scholarship Edition — PS4</title>
+  <desc id="desc">A Bullworth-inspired bull crest in antique gold and ivory on a midnight-blue field.</desc>
+  <defs>
+    <linearGradient id="bg" x2="0" y2="1"><stop stop-color="#101d30"/><stop offset="1" stop-color="#070d18"/></linearGradient>
+    <linearGradient id="gold" x2="0.9" y2="1"><stop stop-color="#f4d99a"/><stop offset=".48" stop-color="#bd8739"/><stop offset="1" stop-color="#785024"/></linearGradient>
+    <linearGradient id="ivory" x2="0" y2="1"><stop stop-color="#fff5d9"/><stop offset="1" stop-color="#d7c49b"/></linearGradient>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="7"/></filter>
+  </defs>
+  <rect width="512" height="512" rx="82" fill="url(#bg)"/>
+  <circle cx="256" cy="236" r="211" fill="#000" opacity=".42" filter="url(#shadow)"/>
+  <circle cx="256" cy="226" r="211" fill="#080f1c" stroke="#d2a353" stroke-width="8"/>
+  <circle cx="256" cy="226" r="195" fill="#14243a" stroke="#70502c" stroke-width="3"/>
+  <path d="M256 63 385 107 370 281Q357 354 256 405 155 354 142 281L127 107Z" fill="url(#gold)" stroke="#f4d99a" stroke-width="5"/>
+  <path d="M256 79 369 117 356 278Q344 342 256 388 168 342 156 278L143 117Z" fill="#14243a" stroke="#6f4d28" stroke-width="4"/>
+  <path d="M207 197 167 142 119 124 140 188 185 231 213 239Z" fill="url(#ivory)" stroke="#a77736" stroke-width="7" stroke-linejoin="round"/>
+  <path d="M305 197 345 142 393 124 372 188 327 231 299 239Z" fill="url(#ivory)" stroke="#a77736" stroke-width="7" stroke-linejoin="round"/>
+  <path d="M195 211 183 173 158 155 171 196 204 229ZM317 211 329 173 354 155 341 196 308 229Z" fill="#a86f2c"/>
+  <path d="M199 204Q207 161 256 155 305 161 313 204L303 292Q289 339 256 349 223 339 209 292Z" fill="#ba8544" stroke="#f0d39a" stroke-width="5"/>
+  <path d="M208 218Q230 190 256 199 282 190 304 218L294 276Q283 311 256 322 229 311 218 276Z" fill="#202c3b"/>
+  <path d="M211 232 239 216 253 232 238 250 214 249ZM301 232 273 216 259 232 274 250 298 249Z" fill="#f4d99a"/>
+  <ellipse cx="235" cy="239" rx="5" ry="8" fill="#101722"/><ellipse cx="277" cy="239" rx="5" ry="8" fill="#101722"/>
+  <path d="M222 271Q256 249 290 271L282 309Q256 329 230 309Z" fill="url(#ivory)" stroke="#8a5e2c" stroke-width="4"/>
+  <ellipse cx="242" cy="282" rx="5" ry="4" fill="#17202b"/><ellipse cx="270" cy="282" rx="5" ry="4" fill="#17202b"/>
+  <path d="M236 315Q256 326 276 315L269 335 256 341 243 335Z" fill="#17202b"/>
+  <path d="M221 365 256 383 291 365 282 389 256 402 230 389Z" fill="url(#gold)"/>
+  <path d="M170 424H342" stroke="#d2a353" stroke-width="3"/>
+  <text x="256" y="454" text-anchor="middle" font-family="Georgia,serif" font-size="29" font-weight="bold" letter-spacing="5" fill="#f2dfb8">BULLY</text>
+  <text x="256" y="480" text-anchor="middle" font-family="Arial,sans-serif" font-size="11" font-weight="bold" letter-spacing="3" fill="#c79a54">SCHOLARSHIP EDITION</text>
+</svg>

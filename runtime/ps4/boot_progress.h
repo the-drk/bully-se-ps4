@@ -1,5 +1,5 @@
 #pragma once
-#ifdef MW3_PS4_BOOT
+#if defined(BULLY_PS4_BOOT) || defined(MW3_PS4_BOOT)
 #include <atomic>
 #include <cstdint>
 namespace bootprogress

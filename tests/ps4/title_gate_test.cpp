@@ -18,6 +18,12 @@ namespace
 int main()
 {
 #if defined(BULLY_TITLE)
+#if !defined(BULLY_PS4_BOOT)
+    Check(false, "BULLY_PS4_BOOT must identify the Bully PS4 executable");
+#endif
+#if !defined(MW3_PS4_BOOT)
+    Check(false, "shared runtime compatibility boot define must remain enabled");
+#endif
     Check(std::strcmp(PS4_DATA_ROOT, "/data/bully-se-ps4") == 0, "Bully data root");
     Check(std::strcmp(PS4_LOG_NAME, "bully-boot.log") == 0, "Bully log name");
     Check(std::strcmp(PS4_APP_NAME, "bully_ps4_boot") == 0, "Bully app name");

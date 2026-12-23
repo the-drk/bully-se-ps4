@@ -1,4 +1,4 @@
-// Actual MW3 guest code: untimed rendering alpha, bounded headless probe.
+// Bully SE PS4 entry point: untimed rendering alpha, bounded headless probe.
 #include "run.h"
 #include "platform.h"
 #include "ps4_kit_diag.h"
@@ -10,7 +10,7 @@
 #include "install/install.h"
 #include "ps4_kit.h"
 #include "stutters.h"
-#ifdef MW3_PS4_RENDER
+#ifdef BULLY_PS4_RENDER
 #include "gpu/vulkan/renderer.h"
 #include "gpu/internal.h"
 #endif
@@ -29,7 +29,7 @@ extern "C" int sceKernelUsleep(unsigned int);
 PS4_DIAG_DATA_DIR(PS4_DATA_ROOT);
 namespace
 {
-#ifdef MW3_PS4_RENDER
+#ifdef BULLY_PS4_RENDER
     constexpr unsigned kGuestSeconds = 0;
     constexpr unsigned kWatchdogSeconds = 0;
 #else
@@ -64,7 +64,7 @@ namespace
     {
         const uint64_t start = sceKernelGetProcessTime();
         uint64_t nextTrace = 5000000;
-#ifdef MW3_PS4_RENDER
+#ifdef BULLY_PS4_RENDER
         // Statistical occupancy, not exact durations: no per-draw clocks or
         // logging on the renderer hot path. Each window has about 50 samples.
         const char* stages[64]{};
@@ -75,7 +75,7 @@ namespace
         while (!kWatchdogSeconds || sceKernelGetProcessTime() - start < uint64_t(kWatchdogSeconds) * 1000000)
         {
             sceKernelUsleep(100000);
-#ifdef MW3_PS4_RENDER
+#ifdef BULLY_PS4_RENDER
             const char* stage = gpu::detail::CurrentDrawStage();
             if (stage)
             {
@@ -123,7 +123,7 @@ namespace
                     (unsigned long long)descriptors.limit,
                     (unsigned long long)descriptors.scanned);
                 ps4_boot_trace(progress);
-#ifdef MW3_PS4_RENDER
+#ifdef BULLY_PS4_RENDER
                 uint64_t pipelineUs = 0, pipelineWaits = 0;
                 vk::renderer::StoodForPipelines(pipelineUs, pipelineWaits);
                 std::snprintf(progress, sizeof progress,
@@ -197,7 +197,7 @@ int main()
         ps4_boot_trace(PS4_GAME_LABEL " boot aborted: game files unavailable");
         return 1;
     }
-#ifdef MW3_PS4_RENDER
+#ifdef BULLY_PS4_RENDER
     mkdir(PS4_DATA_ROOT "/cache", 0777);
     mkdir(PS4_DATA_ROOT "/cache/mesa", 0777);
     setenv("MESA_SHADER_CACHE_DIR", PS4_DATA_ROOT "/cache/mesa", 0);

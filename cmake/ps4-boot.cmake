@@ -46,8 +46,10 @@ set(PS4_TARGET bully_ps4_boot)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # Keep MW3_TITLE=1 so shared generic runtime blocks inherited from mw3-recomp /
-# waw-ps4 remain active, while BULLY_TITLE=1 selects Bully SE paths, Title ID
-# 5454081A, Gamebryo defaults, and disables all MW3/WaW guest-address hooks.
+# waw-ps4 remain active. BULLY_PS4_BOOT is the explicit package contract;
+# MW3_PS4_BOOT remains a compatibility define for shared runtime instrumentation.
+# BULLY_TITLE=1 selects Bully SE paths, Title ID 5454081A, Gamebryo defaults,
+# and disables all MW3/WaW guest-address hooks.
 add_compile_definitions(BULLY_TITLE=1 MW3_TITLE=1 MW2_DIAGNOSTICS=0 MW2_TRACE_INDIRECT=1)
 add_compile_options(-march=btver2 -fwrapv -fno-omit-frame-pointer)
 
@@ -105,6 +107,7 @@ add_executable(${PS4_TARGET}
 
 file(SHA256 "${BULLY_XEX}" xex_hash)
 target_compile_definitions(${PS4_TARGET} PRIVATE
+    BULLY_PS4_BOOT=1
     MW3_PS4_BOOT=1
     MW2_XEX_SHA256_SP="${xex_hash}"
     MW2_XEX_SHA256_MP="unused-bully-single-executable"
@@ -136,7 +139,7 @@ target_link_libraries(${PS4_TARGET} PRIVATE ScePad SceUserService SceAudioOut)
 ps4_kit_app(${PS4_TARGET})
 
 if(BULLY_PS4_RENDER)
-    target_compile_definitions(${PS4_TARGET} PRIVATE MW2_HAVE_VULKAN=1 MW2_VULKAN_DYNAMIC=1 MW3_PS4_RENDER=1)
+    target_compile_definitions(${PS4_TARGET} PRIVATE BULLY_PS4_RENDER=1 MW2_HAVE_VULKAN=1 MW2_VULKAN_DYNAMIC=1 MW3_PS4_RENDER=1)
     target_compile_options(${PS4_TARGET} PRIVATE -include "${CMAKE_SOURCE_DIR}/runtime/gpu/vulkan/loader.h")
     ps4_kit_link_mesa(${PS4_TARGET})
 endif()

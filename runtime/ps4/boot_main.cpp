@@ -42,6 +42,7 @@ namespace
         unsigned open = 0;
         uint64_t limit = 0;
         uint64_t scanned = 0;
+        bool valid = false;
     };
 
     DescriptorSnapshot CountOpenDescriptors()
@@ -49,6 +50,7 @@ namespace
         DescriptorSnapshot result{};
         struct rlimit limits{};
         if (getrlimit(RLIMIT_NOFILE, &limits) != 0) return result;
+        result.valid = true;
         result.limit = static_cast<uint64_t>(limits.rlim_cur);
         // The PS4 process limit is normally small. Cap defensive scanning if
         // an SDK/runtime reports an unexpectedly large descriptor ceiling.
@@ -116,8 +118,8 @@ namespace
                 ps4_boot_trace(progress);
                 const DescriptorSnapshot descriptors = CountOpenDescriptors();
                 std::snprintf(progress, sizeof progress,
-                    PS4_GAME_LABEL " descriptors: open=%u limit=%llu scanned=%llu",
-                    descriptors.open,
+                    PS4_GAME_LABEL " descriptors: valid=%u open=%u limit=%llu scanned=%llu",
+                    descriptors.valid ? 1u : 0u, descriptors.open,
                     (unsigned long long)descriptors.limit,
                     (unsigned long long)descriptors.scanned);
                 ps4_boot_trace(progress);

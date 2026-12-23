@@ -46,8 +46,10 @@ set(PS4_TARGET bully_ps4_boot)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # Keep MW3_TITLE=1 so shared generic runtime blocks inherited from mw3-recomp /
-# waw-ps4 remain active. BULLY_PS4_BOOT is the explicit package contract; the
-# MW3_PS4_BOOT compatibility define below is still consumed by shared runtime\n# instrumentation. BULLY_TITLE=1 selects Bully SE paths, Title ID 5454081A,\n# Gamebryo defaults, and disables all MW3/WaW guest-address hooks.
+# waw-ps4 remain active. BULLY_PS4_BOOT is the explicit package contract;
+# MW3_PS4_BOOT remains a compatibility define for shared runtime instrumentation.
+# BULLY_TITLE=1 selects Bully SE paths, Title ID 5454081A, Gamebryo defaults,
+# and disables all MW3/WaW guest-address hooks.
 add_compile_definitions(BULLY_TITLE=1 MW3_TITLE=1 MW2_DIAGNOSTICS=0 MW2_TRACE_INDIRECT=1)
 add_compile_options(-march=btver2 -fwrapv -fno-omit-frame-pointer)
 
@@ -105,6 +107,7 @@ add_executable(${PS4_TARGET}
 
 file(SHA256 "${BULLY_XEX}" xex_hash)
 target_compile_definitions(${PS4_TARGET} PRIVATE
+    BULLY_PS4_BOOT=1
     MW3_PS4_BOOT=1
     MW2_XEX_SHA256_SP="${xex_hash}"
     MW2_XEX_SHA256_MP="unused-bully-single-executable"

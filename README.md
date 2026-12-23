@@ -10,7 +10,7 @@ Native PS4 homebrew port effort for *Bully: Scholarship Edition* (Xbox 360, NTSC
 
 ## Status
 
-**Phases 0–2 complete; Phase 3 render build produced and still awaiting first-console validation; Phase 4 code-side timing/audio/input/save work is in place but hardware validation remains open.** Phase 5 telemetry now covers heap usage and descriptor headroom; strict soak validation is being hardened; no playable yard milestone is claimed until the tutorial and 10-minute console soak pass. See [docs/PLAN.md](docs/PLAN.md) for the full 8-phase engineering plan, verified `Default.xex` metadata, and handoff checklist.
+**Phases 0–2 complete; Phase 3 render build produced and still awaiting first-console validation; Phase 4 code-side timing/audio/input/save work is in place but hardware validation remains open.** Phase 5 telemetry now covers heap usage and descriptor headroom; the soak validator enforces continuous 5-second sampling and complete descriptor scans; no playable yard milestone is claimed until the tutorial and 10-minute console soak pass. See [docs/PLAN.md](docs/PLAN.md) for the full 8-phase engineering plan, verified `Default.xex` metadata, and handoff checklist.
 
 | Phase | Status | Key Result |
 |---|---|---|
@@ -19,7 +19,7 @@ Native PS4 homebrew port effort for *Bully: Scholarship Edition* (Xbox 360, NTSC
 | **2 — Headless PS4 Boot Build** | Done | `175` imports (`146` impl / `29` stubbed), `eboot.bin` (42 MB, `check-oelf: segments OK`), `BLYT00001` v`00.01` (93 MB) w/ PS4 `.iso` auto-extraction |
 | **3 — RADV Render Build & HW Bring-up** | Built; HW unverified | Mesa 26.0.8 RADV + VideoOut linked (`check-oelf: segments OK`), `eboot.bin` (65 MB), `BLYT00001` v`00.02` (139 MB) |
 | **4 — Audio, Input, Saves & Timing** | Code-side progress; HW pending | 30 fps default + opt-in 60 fps, audio callback guard and configurable XAudio core; gameplay parity not yet verified on console |
-| **5 — Tutorial & Yard Soak** | Instrumentation in progress | Added asset-free soak-log validator; opening sequence and 10-minute PS4 soak still require console testing |
+| **5 — Tutorial & Yard Soak** | Instrumentation in progress | Strict asset-free soak gate (memory, descriptor limits/headroom, sample continuity); tutorial and 10-minute PS4 soak still require console testing |
 
 ## Repository Layout
 

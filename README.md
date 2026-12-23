@@ -61,6 +61,8 @@ On the PS4, place extracted disc files in `/data/bully-se-ps4/game/` (or drop yo
 - `/data/bully-se-ps4/disable-motion-blur` — disables motion blur strength via hook (`BULLY_MOTION_BLUR=0`).
 - `/data/bully-se-ps4/xaudio-core0` — overrides `KPCR.CurrentProcessorNumber` from `4` to `0` for XAudio testing.
 
+Frame limit: Bully paces to **30 fps** by default (Phase 4). Set `BULLY_FPS_LIMIT=60` to opt into 60 fps once missions are verified; `MW2_FPS_LIMIT` is still read when `BULLY_FPS_LIMIT` is unset.
+
 ## License
 
 MIT — see [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

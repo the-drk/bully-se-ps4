@@ -200,6 +200,12 @@ Last updated at commit `dccc732` on `main`.
 - **Boundary overrides (`config/bully-*.toml`):** `164` total (`10` function-boundaries, `22` static-initializers, `14` audio-vtables, `7` interface-vtables, `111` `bully-fixbounds.toml`) + `2` switch-table register fixes (`r11`). False-positive `0x823F8B80` filtered in `tools/gen_bully_toml.py`.
 - **Output:** `257` files, `64,406` functions, `2,748/2,748` static initializers mapped, **`0`** unrecognized instructions, **`0`** `vcmpgtuh.` warnings, **`0`** real switch errors.
 
+### Phase 4 Progress (code-side; hardware validation pending)
+- **Frame timing:** Bully defaults to 30 fps (`runtime/frame_rate.h`, gated on `BULLY_TITLE`); `BULLY_FPS_LIMIT` overrides it, read ahead of `MW2_FPS_LIMIT`. Covered by `tests/ps4/frame_rate_limit_test.cpp`.
+- **Audio:** `SubmitFrame`/`UnregisterClient` already ignore inactive client slots (`runtime/apu/audio.cpp`); `BULLY_AUDIO_CORE` and the `xaudio-core0` marker switch `KPCR+268`.
+- **Heap lock:** `BULLY_CS_SPIN_US` spin-before-sleep present in `runtime/kernel/sync.cpp`.
+- **Still open, needs PS4 hardware:** dialogue/music/FMV sync on the 24-block ring, DS4 sprint/stick behaviour and rumble, save/load across a cold restart under `saves/`, and 30 vs 60 fps validation of physics and cutscenes.
+
 ### Verified Phase 2 Results
 - **Kernel/XAM imports (`tools/extract_kernel_imports.py`):** `175` unique (`146` implemented in `runtime/kernel/*.cpp`, `29` auto-stubbed in `stubs_generated.cpp`).
 - **PS4 `.iso` auto-extraction:** enabled in `runtime/install/install.cpp` (`defined(MW2_ANDROID) || defined(MW3_PS4_BOOT)`) matching WaW/MW3.

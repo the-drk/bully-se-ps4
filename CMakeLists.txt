@@ -45,7 +45,7 @@ if(BUILD_TESTING)
         BULLY_TITLE=1 MW3_TITLE=1 MW3_PS4_BOOT=1)
     add_test(NAME ps4-title-gate-bully-test COMMAND ps4-title-gate-bully-test)
 
-    foreach(unit frame_rate memory_policy input_mapping audio_conversion perf_timing visual_mode iso_extract)
+    foreach(unit frame_rate frame_rate_limit memory_policy input_mapping audio_conversion perf_timing visual_mode iso_extract)
         if(EXISTS "${CMAKE_SOURCE_DIR}/tests/ps4/${unit}_test.cpp")
             add_executable(ps4-${unit}-test "tests/ps4/${unit}_test.cpp")
             target_include_directories(ps4-${unit}-test PRIVATE "${CMAKE_SOURCE_DIR}/runtime")

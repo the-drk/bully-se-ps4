@@ -38,6 +38,15 @@ namespace frame_rate
 {
     constexpr uint32_t kConsole = 60;
 
+    // Bully SE's own pacing is 30 (docs/PLAN.md, Phase 4): the console's half
+    // rate, locked first and 60 opted into with BULLY_FPS_LIMIT=60 once the
+    // missions are verified. Every other title keeps the console's 60.
+#if defined(BULLY_TITLE)
+    constexpr uint32_t kDefault = 30;
+#else
+    constexpr uint32_t kDefault = kConsole;
+#endif
+
     namespace detail
     {
         constexpr uint32_t kMost = 1000, kUnread = ~0u;
@@ -45,12 +54,14 @@ namespace frame_rate
     }
 
     // com_maxfps: 0 is no limit, and 1000 is the most the title takes. The
-    // switch's value until SetLimit gives another.
+    // switch's value until SetLimit gives another. BULLY_FPS_LIMIT, where it
+    // is set, is read ahead of MW2_FPS_LIMIT.
     inline uint32_t Limit()
     {
         uint32_t limit = detail::g_limit.load(std::memory_order_relaxed);
         if (limit != detail::kUnread) return limit;
-        const uint32_t asked = uint32_t(std::min<uint64_t>(env::Number("MW2_FPS_LIMIT", kConsole), detail::kMost));
+        const uint64_t shared = env::Number("MW2_FPS_LIMIT", kDefault);
+        const uint32_t asked = uint32_t(std::min<uint64_t>(env::Number("BULLY_FPS_LIMIT", shared), detail::kMost));
         // A limit set while this read the switch is the newer of the two.
         return detail::g_limit.compare_exchange_strong(limit, asked, std::memory_order_relaxed) ? asked : limit;
     }

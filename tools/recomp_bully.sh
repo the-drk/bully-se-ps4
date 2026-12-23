@@ -44,7 +44,7 @@ if [ ! -f "$ROOT/config/BULLY.toml" ]; then
 else
     python3 "$ROOT/tools/gen_bully_toml.py" \
         --config-dir "$ROOT/config" \
-        --template "$ROOT/config/BULLY.toml" \
+        --template "$ROOT/config/BULLY.toml.template" \
         --base-switches "$ANALYSE_TOML" \
         --out-toml "$ROOT/config/BULLY.toml" \
         --out-switches "$ROOT/config/BULLY_switch_tables.toml" \

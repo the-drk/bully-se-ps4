@@ -11,9 +11,6 @@ from pathlib import Path
 ALIVE = re.compile(r"progress monitor alive:\s*(\d+)\s+seconds", re.I)
 MEMORY = re.compile(r"memory:\s*heap_live=(\d+)\s*MiB\s+overflow_heaps=(\d+)", re.I)
 DESCRIPTORS = re.compile(r"descriptors:\s*valid=(\d+)\s+open=(\d+)\s+limit=(\d+)\s+scanned=(\d+)", re.I)
-MAX_DESCRIPTOR_SCAN = 4096
-
-
 @dataclass(frozen=True)
 class Snapshot:
     seconds: int
@@ -72,8 +69,8 @@ def validate(snapshots: list[Snapshot], minimum_seconds: int = 600,
 
     previous = snapshots[0].seconds
     first_limit = snapshots[0].fd_limit
-    for item in snapshots:
-        if item.seconds <= previous and item is not snapshots[0]:
+    for index, item in enumerate(snapshots):
+        if index and item.seconds <= previous:
             errors.append(f"snapshot time is not strictly increasing at {item.seconds}s")
             break
         if item is not snapshots[0] and item.seconds - previous > max_sample_gap:

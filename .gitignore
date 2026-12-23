@@ -1,0 +1,31 @@
+# Game assets, binaries, and generated recompilation sources — NEVER COMMIT.
+*.iso
+*.xex
+*.xexp
+*.pe
+*.pkg
+*.elf
+*.oelf
+*.self
+*.bin
+*.profraw
+*.vkcache
+
+/assets/
+/bully/
+/generated/
+/ppc_bully/
+/XenonRecomp/
+/config/BULLY.toml
+/config/BULLY_switch_tables.toml
+/out/
+/logs/
+/build/
+/build-host/
+/CMakeUserPresets.json
+
+# Python / editor artifacts
+__pycache__/
+*.pyc
+.DS_Store
+*.log

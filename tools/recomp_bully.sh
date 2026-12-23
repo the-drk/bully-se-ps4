@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# End-to-end host recompilation pipeline for Bully: Scholarship Edition (Xbox 360).
+# Usage: tools/recomp_bully.sh /path/to/bully/default.xex [out_ppc_dir]
+# Keep all game files and generated C++ strictly outside git.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+XEX="${1:-$ROOT/../bully/default.xex}"
+PPC="${2:-$ROOT/../ppc_bully}"
+LOG="/tmp/ppc_bully_recomp.log"
+XENON_DIR="${XENON_RECOMP_DIR:-$ROOT/../XenonRecomp}"
+XENON_COMMIT="ddd128bcca99fe8bfbb99bea583c972351fa6ace"
+
+python3 "$ROOT/tools/check_bully_xex.py" "$XEX" ${BULLY_ALLOW_ANY_REGION:+--allow-any-region}
+
+if [ ! -d "$XENON_DIR" ]; then
+    git clone --recursive https://github.com/hedge-dev/XenonRecomp.git "$XENON_DIR"
+    git -C "$XENON_DIR" checkout -q "$XENON_COMMIT"
+    git -C "$XENON_DIR" submodule update --init --recursive
+    git -C "$XENON_DIR" apply "$ROOT/patches/xenonrecomp-mw2.patch"
+fi
+python3 "$ROOT/tools/patch_xenonrecomp_db16cyc.py" "$XENON_DIR/XenonRecomp/recompiler.cpp"
+
+cmake -B "$XENON_DIR/build" -S "$XENON_DIR" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_C_COMPILER="${HOST_CC:-clang-18}" -DCMAKE_CXX_COMPILER="${HOST_CXX:-clang++-18}"
+cmake --build "$XENON_DIR/build" -j"${JOBS:-$(nproc)}"
+
+WORK_DIR="$(dirname "$XEX")"
+python3 "$ROOT/tools/xexdump.py" "$XEX" "$WORK_DIR/default.pe"
+
+ANALYSE_TOML="$WORK_DIR/BULLY_analyse_switches.toml"
+"$XENON_DIR/build/XenonAnalyse/XenonAnalyse" "$XEX" "$ANALYSE_TOML"
+
+if [ ! -f "$ROOT/config/BULLY.toml" ]; then
+    python3 "$ROOT/tools/gen_bully_toml.py" \
+        --config-dir "$ROOT/config" \
+        --template "$ROOT/config/BULLY.toml.template" \
+        --base-switches "$ANALYSE_TOML" \
+        --out-toml "$ROOT/config/BULLY.toml" \
+        --out-switches "$ROOT/config/BULLY_switch_tables.toml"
+    echo "NOTE: Fill Phase 1 CRT/setjmp/longjmp addresses in config/BULLY.toml before final recompilation."
+else
+    python3 "$ROOT/tools/gen_bully_toml.py" \
+        --config-dir "$ROOT/config" \
+        --template "$ROOT/config/BULLY.toml" \
+        --base-switches "$ANALYSE_TOML" \
+        --out-toml "$ROOT/config/BULLY.toml" \
+        --out-switches "$ROOT/config/BULLY_switch_tables.toml" || true
+fi
+
+rm -rf "$PPC" && mkdir -p "$PPC"
+( cd "$ROOT/config" && "$XENON_DIR/build/XenonRecomp/XenonRecomp" BULLY.toml "$XENON_DIR/XenonUtils/ppc_context.h" ) > "$LOG" 2>&1 || true
+
+echo "switch-case errors: $(grep -c 'trying to jump outside function' "$LOG" || true)"
+echo "unrecognized instructions: $(grep -c 'Unrecognized instruction' "$LOG" || true)"
+echo "files generated: $(ls -1 "$PPC" 2>/dev/null | wc -l)  (log: $LOG)"

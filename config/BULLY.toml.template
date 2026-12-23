@@ -1,0 +1,45 @@
+# XenonRecomp configuration template for Bully: Scholarship Edition (Xbox 360)
+# Retail NTSC-U disc: Title ID 5454081A, Media ID 0867AD86
+# Image range: 0x82000000 .. 0x83160000 (from BullyRecomp inspect-xex)
+#
+# Do NOT edit generated config/BULLY.toml manually for boundary overrides:
+# put overrides in config/bully-*.toml and run tools/gen_bully_toml.py.
+#
+# Phase 1 note: the CRT save/restore helpers and longjmp/setjmp addresses
+# below are specific to the retail default.xex and must be filled in after
+# dumping default.pe with tools/xexdump.py (see docs/PLAN.md Phase 1).
+
+[main]
+file_path = "../bully/default.xex"
+out_directory_path = "../ppc_bully"
+switch_table_file_path = "BULLY_switch_tables.toml"
+
+skip_lr = false
+skip_msr = false
+ctr_as_local = true
+xer_as_local = true
+reserved_as_local = true
+cr_as_local = true
+non_argument_as_local = true
+non_volatile_as_local = true
+
+# Phase 1 placeholders (0x00000000 = not yet located in retail default.xex):
+restgprlr_14_address = 0x00000000
+savegprlr_14_address = 0x00000000
+restfpr_14_address = 0x00000000
+savefpr_14_address = 0x00000000
+restvmx_14_address = 0x00000000
+savevmx_14_address = 0x00000000
+restvmx_64_address = 0x00000000
+savevmx_64_address = 0x00000000
+longjmp_address = 0x00000000
+setjmp_address = 0x00000000
+
+# Merged automatically by tools/gen_bully_toml.py from:
+#   config/bully-function-boundaries.toml (10 functions)
+#   config/bully-static-initializers.toml (22 missed initializers in 0x82BF0014..0x82BF2B30)
+#   config/bully-audio-vtables.toml       (14 missed audio vtable entries)
+#   config/bully-interface-vtables.toml   (7 missed interface vtable entries)
+functions = []
+
+invalid_instructions = []

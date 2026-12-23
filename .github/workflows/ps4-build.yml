@@ -1,0 +1,181 @@
+# Asset-free host regression tests + PS4 cross-compile checks (no game files).
+name: ps4-build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/ps4-build.yml'
+      - 'CMakeLists.txt'
+      - 'cmake/**'
+      - 'config/**'
+      - 'runtime/**'
+      - 'tests/**'
+      - 'third_party/ffmpeg-xenia/**'
+      - 'tools/**'
+
+permissions:
+  contents: read
+
+jobs:
+  host-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Host ASan/UBSan and Python tool tests
+        run: |
+          cmake -S . -B build-host -G Ninja -DBULLY_TESTS_ONLY=ON -DBUILD_TESTING=ON \
+            -DCMAKE_CXX_COMPILER=clang++ \
+            -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
+          cmake --build build-host --parallel 2
+          ctest --test-dir build-host --output-on-failure
+
+  ps4-cross-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: port
+
+      - uses: actions/checkout@v4
+        with:
+          repository: the-drk/ps4-kit
+          ref: e06a0151b4cf139b4184152061d57d43a1476cd9
+          path: ps4-kit
+
+      - name: Host tools (clang 21)
+        run: |
+          wget -qO llvm.sh https://apt.llvm.org/llvm.sh
+          sudo bash llvm.sh 21
+          sudo apt-get install -y lld-21 llvm-21 ninja-build cmake glslang-tools pkg-config python3-venv ccache
+
+      - name: Restore OpenOrbis SDK
+        id: sdk-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/pacbrew-cache
+          key: ps4-sdk-v1-${{ runner.os }}-${{ runner.arch }}-pacbrew
+
+      - name: OpenOrbis from PacBrew
+        if: steps.sdk-cache.outputs.cache-hit != 'true'
+        run: |
+          id=$(docker create xfangfang/pacbrew:latest true)
+          docker cp "$id:/opt/pacbrew" "$HOME/pacbrew-cache"
+          docker rm "$id"
+          sudo chown -R "$(id -u):$(id -g)" "$HOME/pacbrew-cache"
+
+      - name: Save OpenOrbis SDK
+        if: steps.sdk-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/pacbrew-cache
+          key: ${{ steps.sdk-cache.outputs.cache-primary-key }}
+
+      - name: Install cached SDK and prepare kit
+        run: |
+          sudo mkdir -p /opt
+          sudo ln -s "$HOME/pacbrew-cache" /opt/pacbrew
+          ln -s "$GITHUB_WORKSPACE/ps4-kit" "$HOME/ps4-kit"
+          chmod +x ps4-kit/toolchain/*.sh ps4-kit/gpu/*.sh ps4-kit/scripts/*.sh
+          sed -i "s/foreach (fn openat fstatat/foreach (fn getaddrinfo openat fstatat/" ps4-kit/ps4-kit.cmake
+
+      - name: Restore built PS4 dependencies
+        id: deps-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/ps4kit-build/sysroot
+            ~/ps4kit-build/build/mesa
+            ~/ps4kit-build/src/mesa
+            ~/ps4kit-build/src/libdrm
+            ~/ps4kit-build/mesa-venv
+            ~/ps4kit-build/mesa-pkgconfig
+            ~/ps4kit-build/mesa-ps4-cross.ini
+            ~/ps4kit-build/host-tools
+          key: ps4-deps-v1-${{ runner.os }}-${{ runner.arch }}-clang21-llvm21.1.6-${{ steps.sdk-cache.outputs.cache-primary-key }}-${{ hashFiles('ps4-kit/toolchain/**', 'ps4-kit/gpu/**', 'ps4-kit/ps4-kit.cmake') }}
+
+      - name: LLVM runtime sources
+        if: steps.deps-cache.outputs.cache-hit != 'true'
+        run: |
+          LLVM_VER=21.1.6
+          PSB="$HOME/ps4kit-build"
+          mkdir -p "$PSB/src"
+          archive="$RUNNER_TEMP/llvm-project-$LLVM_VER.src.tar.xz"
+          curl --fail --location --retry 5 --retry-all-errors --retry-delay 5 \
+            --connect-timeout 30 --max-time 900 \
+            --output "$archive" \
+            "https://github.com/llvm/llvm-project/releases/download/llvmorg-$LLVM_VER/llvm-project-$LLVM_VER.src.tar.xz"
+          xz --test "$archive"
+          tar -xJf "$archive" -C "$PSB/src" \
+            "llvm-project-$LLVM_VER.src/"{runtimes,libcxx,libcxxabi,libunwind,libc,cmake,llvm/cmake,llvm/utils/lit,llvm/utils/llvm-lit,third-party}
+
+      - name: Sysroot and libc++
+        if: steps.deps-cache.outputs.cache-hit != 'true'
+        run: |
+          PSB="$HOME/ps4kit-build"
+          mkdir -p "$PSB"/{src,build,out,logs,oelf,host-tools/bin,sysroot/lib}
+          z=$(find -L /opt/pacbrew -name libz.a -print -quit)
+          test -n "$z"
+          cp "$z" "$PSB/sysroot/lib/"
+          bash ~/ps4-kit/toolchain/build-libcxx.sh
+
+      - name: Mesa (RADV)
+        if: steps.deps-cache.outputs.cache-hit != 'true'
+        run: bash ~/ps4-kit/gpu/build-mesa.sh
+
+      - name: Save built PS4 dependencies
+        if: steps.deps-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/ps4kit-build/sysroot
+            ~/ps4kit-build/build/mesa
+            ~/ps4kit-build/src/mesa
+            ~/ps4kit-build/src/libdrm
+            ~/ps4kit-build/mesa-venv
+            ~/ps4kit-build/mesa-pkgconfig
+            ~/ps4kit-build/mesa-ps4-cross.ini
+            ~/ps4kit-build/host-tools
+          key: ${{ steps.deps-cache.outputs.cache-primary-key }}
+
+      - name: Prepare build directories and ccache
+        run: |
+          mkdir -p "$HOME/ps4kit-build"/{build,logs,out,oelf,host-tools/bin}
+          ccache --set-config=max_size=500M
+          ccache --set-config=compiler_check=content
+          ccache --zero-stats
+
+      - name: Vulkan renderer cross-compile and IFUNC check (asset-free)
+        run: |
+          source ~/ps4-kit/toolchain/env.sh
+          B="$PSB/build/vulkan-test"
+          ps4_cmake -S port/tests/ps4/vulkan-test -B "$B" -G Ninja -DPS4_KIT="$HOME/ps4-kit" -DPS4_KIT_NETFS=OFF \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          cmake --build "$B" --parallel 2
+          find "$B/CMakeFiles/renderer_compile_check.dir" -name '*.obj' -print0 |
+            xargs -0 llvm-readelf-21 --symbols > "$RUNNER_TEMP/ps4-renderer-symbols"
+          if grep -E ' (IFUNC|GNU_IFUNC) ' "$RUNNER_TEMP/ps4-renderer-symbols"; then
+            echo 'PS4 renderer must not require loader-time IFUNC dispatch' >&2
+            exit 1
+          fi
+          mkdir -p "$B/stage/sce_sys" out-vulkan
+          cp "$B/vulkan_test_eboot/eboot.bin" "$B/stage/"
+          cp ~/ps4-kit/samples/kit-test/sce_sys/icon0.png "$B/stage/sce_sys/"
+          NO_RIGHT_SPRX=1 bash ~/ps4-kit/scripts/make-pkg.sh "$B/stage" BLYV00001 "Bully Vulkan Test" 00.01 BULLYVULKAN "$PWD/out-vulkan"
+
+      - name: Bully SE PS4 platform layer and ffmpeg-xenia cross-compile (asset-free)
+        run: |
+          source ~/ps4-kit/toolchain/env.sh
+          B="$PSB/build/boot-compile"
+          ps4_cmake -S port/tests/ps4/boot-compile -B "$B" -G Ninja -DPS4_KIT="$HOME/ps4-kit" -DPS4_KIT_NETFS=OFF \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          cmake --build "$B" --parallel 2
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bully-vulkan-test
+          path: out-vulkan/*.pkg
+          if-no-files-found: error

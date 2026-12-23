@@ -142,7 +142,7 @@ class BullySoakTests(unittest.TestCase):
             lines.append("Bully memory: heap_live=1024 MiB overflow_heaps=2; heap report")
             lines.append("Bully descriptors: valid=1 open=42 limit=256 scanned=256")
         snapshots = check_bully_soak.parse_trace("\n".join(lines))
-        self.assertEqual(len(snapshots), 11)
+        self.assertEqual(len(snapshots), 121)
         self.assertEqual(check_bully_soak.validate(snapshots), [])
 
     def test_rejects_short_soak_and_heap_or_fd_growth(self) -> None:
@@ -192,8 +192,8 @@ class BullySoakTests(unittest.TestCase):
 
     def test_rejects_incomplete_descriptor_scan(self) -> None:
         trace = (
-            "Bully progress monitor alive: 0 seconds\\n"
-            "Bully memory: heap_live=100 MiB overflow_heaps=1\\n"
+            "Bully progress monitor alive: 0 seconds\n"
+            "Bully memory: heap_live=100 MiB overflow_heaps=1\n"
             "Bully descriptors: valid=1 open=42 limit=8192 scanned=4096"
         )
         with self.assertRaisesRegex(ValueError, "incomplete descriptor scan"):

@@ -20,6 +20,7 @@ if [ ! -d "$XENON_DIR" ]; then
     git -C "$XENON_DIR" apply "$ROOT/patches/xenonrecomp-mw2.patch"
 fi
 python3 "$ROOT/tools/patch_xenonrecomp_db16cyc.py" "$XENON_DIR/XenonRecomp/recompiler.cpp"
+python3 "$ROOT/tools/patch_xenonrecomp_bully.py" "$XENON_DIR/XenonRecomp/recompiler.cpp"
 
 cmake -B "$XENON_DIR/build" -S "$XENON_DIR" -G Ninja -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_C_COMPILER="${HOST_CC:-clang-18}" -DCMAKE_CXX_COMPILER="${HOST_CXX:-clang++-18}"

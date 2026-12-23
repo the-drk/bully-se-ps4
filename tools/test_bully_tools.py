@@ -186,5 +186,12 @@ class BullySoakTests(unittest.TestCase):
             check_bully_soak.parse_trace(trace)
 
 
+
+    def test_rejects_duplicate_sample_timestamps(self) -> None:
+        snapshot = check_bully_soak.Snapshot(5, 1000, 1, 42, 256, 256)
+        errors = check_bully_soak.validate([snapshot, snapshot], minimum_seconds=1)
+        self.assertTrue(any("not strictly increasing" in item for item in errors))
+
+
 if __name__ == "__main__":
     unittest.main()

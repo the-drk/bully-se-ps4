@@ -121,6 +121,7 @@
 
 ### Phase 5 — Playable Tutorial & Bullworth Academy Yard Soak
 - Complete the opening sequence through the dormitory and Bullworth Academy yard.
+- Asset-free log gate: run `python3 tools/check_bully_soak.py /path/to/boot-trace.log` after the console session. It requires paired progress-heartbeat/memory snapshots spanning at least 600 seconds and enforces configurable peak `heap_live` (default 4608 MiB) and `overflow_heaps` (default 64) limits. Override with `--minimum-seconds`, `--max-heap-mib`, and `--max-overflow-heaps`. This is a telemetry gate, not a substitute for visual/audio/gameplay QA.
 - Run a 10+ minute unattended/manual soak monitoring `bully progress` and `bully memory` in `boot-trace.log`:
   - `heap_live` and `overflow_heaps` remain bounded (tune `ps4memory::kTextureBudgetMiB=384`, `kArenaMiB=256`, `kScratchBytes=4 MiB` if needed).
   - Check open-file count stays well below PS4's ~250 fd limit.
@@ -220,3 +221,15 @@ Last updated at commit `dccc732` on `main`.
    - Implement any critical calls among the `29` auto-stubbed imports (`ExAllocatePoolTypeWithTag`/`ExFreePool`, `RtlUpcaseUnicodeChar`, `NtQueueApcThread`, etc.) if hit during boot.
    - Verify `XAUD` audio (`BULLY_AUDIO_CORE=4` default; test `/data/bully-se-ps4/xaudio-core0` if needed).
    - Verify Gamebryo reverse-Z/depth rendering, `kPiecewiseReadBack`, 1024×1024 shadow map, and 30 fps vs 60 fps pacing.
+
+
+---
+
+## Continuation Update — 2026-12-23 (Phase 5 preparation)
+
+- Work is isolated on `phase5-yard-soak`; `main` is unchanged.
+- Phase 4's 30 fps default and `BULLY_FPS_LIMIT` override are merged on `main`. The current source tree already emits periodic progress and memory records, including `heap_live` and `overflow_heaps`.
+- Added `tools/check_bully_soak.py` to enforce a 600-second trace window and configurable memory ceilings, with synthetic unit coverage in `tools/test_bully_tools.py`. This makes the existing telemetry objectively checkable without claiming a console soak has passed.
+- Added `tools/render_bully_icon.py`, a dependency-free 512×512 crest renderer, and wired it into `tools/ps4/package-bully.sh` so the FPKG receives a project-specific `sce_sys/icon0.png`.
+- Still blocked on physical PS4 evidence: first rendered boot, playable tutorial/yard, file-descriptor headroom, stable memory over 10+ minutes, audio/input/save checks, and any crash/visual defect triage. No Phase 5 gameplay completion is claimed.
+- The latest Actions run on `main` reports failure, but GitHub currently exposes no jobs/check-runs for that run; the failure cause cannot be diagnosed from the available run metadata. Re-run CI after this branch's host-test changes and inspect runner logs before attributing it to source.

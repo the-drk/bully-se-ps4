@@ -8,6 +8,7 @@ Reads ReXGlue-style TOML overrides from config/bully-*.toml and outputs:
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import sys
 import tomllib
@@ -123,6 +124,7 @@ def generate(
     out_switches: Path,
     base_switches: Path | None = None,
     crt_overrides: dict[str, str] | None = None,
+    ppc_output_dir: Path | None = None,
 ) -> tuple[int, int]:
     entries = load_function_boundaries(config_dir)
     switches = load_switch_tables(config_dir)
@@ -131,6 +133,11 @@ def generate(
     if "functions = []" not in template:
         raise ValueError("Template is missing 'functions = []' placeholder")
     rendered = template.replace("functions = []", format_functions_toml(entries), 1)
+    if ppc_output_dir is not None:
+        output_line = re.compile(r'(?m)^out_directory_path\\s*=\\s*"[^"]*"')
+        if not output_line.search(rendered):
+            raise ValueError("Template is missing 'out_directory_path'")
+        rendered = output_line.sub("out_directory_path = " + json.dumps(str(ppc_output_dir.resolve())), rendered, count=1)
     if crt_overrides:
         for key, value in crt_overrides.items():
             pattern = rf"(?m)^{re.escape(key)}\s*=\s*0x[0-9A-Fa-f]+"
@@ -151,6 +158,8 @@ def main() -> int:
     parser.add_argument("--config-dir", type=Path, default=Path("config"))
     parser.add_argument("--template", type=Path, default=Path("config/BULLY.toml.template"))
     parser.add_argument("--base-switches", type=Path, default=None)
+    parser.add_argument("--ppc-output-dir", type=Path, default=None,
+                        help="Generated XenonRecomp output directory (absolute path written into TOML)")
     parser.add_argument("--out-toml", type=Path, default=Path("config/BULLY.toml"))
     parser.add_argument("--out-switches", type=Path, default=Path("config/BULLY_switch_tables.toml"))
     parser.add_argument("--set", dest="sets", action="append", default=[], metavar="KEY=0xADDR")
@@ -166,7 +175,8 @@ def main() -> int:
         crt_overrides[k.strip()] = v.strip()
 
     n_funcs, n_switches = generate(
-        args.config_dir, args.template, args.out_toml, args.out_switches, args.base_switches, crt_overrides
+        args.config_dir, args.template, args.out_toml, args.out_switches, args.base_switches, crt_overrides,
+        args.ppc_output_dir
     )
     print(f"Generated {args.out_toml} ({n_funcs} boundaries) and {args.out_switches} ({n_switches} switch overrides)")
     return 0

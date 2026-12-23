@@ -192,8 +192,8 @@ class BullySoakTests(unittest.TestCase):
 
     def test_rejects_incomplete_descriptor_scan(self) -> None:
         trace = (
-            "Bully progress monitor alive: 0 seconds\\n"
-            "Bully memory: heap_live=100 MiB overflow_heaps=1\\n"
+            "Bully progress monitor alive: 0 seconds\n"
+            "Bully memory: heap_live=100 MiB overflow_heaps=1\n"
             "Bully descriptors: valid=1 open=42 limit=8192 scanned=4096"
         )
         with self.assertRaisesRegex(ValueError, "incomplete descriptor scan"):

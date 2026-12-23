@@ -18,9 +18,13 @@
 #include "log.h"
 #include "console.h"
 #include "console_queue.h"
+#if !defined(BULLY_TITLE)
 #include "bots.h"
+#endif
 #include "diagnostics.h"
+#if !defined(BULLY_TITLE)
 #include "match_options.h"
+#endif
 
 #include <cstring>
 #include <string>
@@ -74,7 +78,9 @@ GUEST_HOOK(T_Cbuf_AddText)
         const char* text = reinterpret_cast<const char*>(base + ctx.r4.u32);
         static const bool traced = diag::Flag("MW2_TRACE_CBUF");
         if (traced) LOGI("cbuf(%u): %s", ctx.r3.u32, text);
+#if !defined(BULLY_TITLE)
         if (bots::ConsoleLine(text)) return;
+#endif
 #ifdef T_ClientEndFrame
         if (match_options::ConsoleLine(text)) return;
 #endif

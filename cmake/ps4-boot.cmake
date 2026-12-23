@@ -72,6 +72,7 @@ file(GLOB sources CONFIGURE_DEPENDS
 # Exclude IW/CoD D3D9 hook file and desktop-only implementations.
 list(REMOVE_ITEM sources
     "${CMAKE_SOURCE_DIR}/runtime/gpu/d3d_hooks.cpp"
+    "${CMAKE_SOURCE_DIR}/runtime/engine_log.cpp"
     "${CMAKE_SOURCE_DIR}/runtime/platform.cpp"
     "${CMAKE_SOURCE_DIR}/runtime/guest_memory.cpp"
     "${CMAKE_SOURCE_DIR}/runtime/crash.cpp"

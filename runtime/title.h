@@ -17,6 +17,11 @@
 #endif
 
 #define T_TITLE_ID                  0x5454081Au
+#define MW2_TITLE_NAME              "Bully SE"
+#define T_ENTRY_POINT               0x828BE1A0u
+#define T_NET_TAG                   "BLY"
+#define T_NET_NAME                  "Bully SE"
+#define T_PROTOCOL_LOW              0u
 
 // Per-XEX XboxKrnl data import record pointers (verified in Default.xex .rdata):
 //   0x82000694: 00010156 -> XboxHardwareInfo

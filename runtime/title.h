@@ -18,11 +18,18 @@
 
 #define T_TITLE_ID                  0x5454081Au
 
-// Per-XEX XboxKrnl data import record pointers. Populated during Phase 1 XEX
-// inspection (0 = resolve dynamically by ordinal or warn cleanly if absent).
-#define T_DATA_ModuleHandlePtr      0x00000000u
-#define T_DATA_TimeStampBundlePtr   0x00000000u
-#define T_DATA_DebugMonitorPtr      0x00000000u
+// Per-XEX XboxKrnl data import record pointers (verified in Default.xex .rdata):
+//   0x82000694: 00010156 -> XboxHardwareInfo
+//   0x82000754: 00010059 -> KeDebugMonitorData
+//   0x82000788: 00010193 -> XexExecutableModuleHandle
+//   0x820007AC: 00010158 -> XboxKrnlVersion
+//   0x8200087C: 000101BE -> VdGlobalDevice
+//   0x82000890: 00010266 -> KeCertMonitorData
+//   0x820008D8: 000101C0 -> VdGpuClockInMHz
+//   0x820008E8: 000101C1 -> VdHSIOCalibrationLock
+#define T_DATA_ModuleHandlePtr      0x82000788u
+#define T_DATA_TimeStampBundlePtr   0x00000000u  // not imported as ord 0x095 in XDK 6534
+#define T_DATA_DebugMonitorPtr      0x82000754u
 #define T_DATA_DeviceTable          0x00000000u
 #define T_DATA_Processor1Free       0x00000000u
 

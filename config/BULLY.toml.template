@@ -23,17 +23,17 @@ cr_as_local = true
 non_argument_as_local = true
 non_volatile_as_local = true
 
-# Phase 1 placeholders (0x00000000 = not yet located in retail default.xex):
-restgprlr_14_address = 0x00000000
-savegprlr_14_address = 0x00000000
-restfpr_14_address = 0x00000000
-savefpr_14_address = 0x00000000
-restvmx_14_address = 0x00000000
-savevmx_14_address = 0x00000000
-restvmx_64_address = 0x00000000
-savevmx_64_address = 0x00000000
-longjmp_address = 0x00000000
-setjmp_address = 0x00000000
+# Verified Phase 1 CRT/EH helper addresses (retail NTSC-U Default.xex, XDK 2.0.6534.64):
+restgprlr_14_address = 0x8289E000
+savegprlr_14_address = 0x8289DFB0
+restfpr_14_address = 0x8289F48C
+savefpr_14_address = 0x8289F440
+restvmx_14_address = 0x828A5178
+savevmx_14_address = 0x828A4EE0
+restvmx_64_address = 0x828A520C
+savevmx_64_address = 0x828A4F74
+longjmp_address = 0x828A3780
+setjmp_address = 0x828A3AA4
 
 # Merged automatically by tools/gen_bully_toml.py from:
 #   config/bully-function-boundaries.toml (10 functions)

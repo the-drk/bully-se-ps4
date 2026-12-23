@@ -24,8 +24,10 @@ OPT_EXECUTION_ID = 0x00040006
 OPT_PE_DATA = 0x000003FF
 OPT_BASEFILE_FORMAT = 0x000003FF
 
-# Optional SHA-256 whitelist (populated locally once verified in Phase 1).
-SUPPORTED_SHA256: tuple[str, ...] = ()
+# Verified retail NTSC-U Default.xex (BullyXbox360_Final.exe, XDK 2.0.6534.64).
+SUPPORTED_SHA256: tuple[str, ...] = (
+    "4d84dfb366a07d562969b03b550f7cde4c436e59c4ca457f4c6ca1ad932b069e",
+)
 
 
 def parse_xex2_header(data: bytes) -> dict:

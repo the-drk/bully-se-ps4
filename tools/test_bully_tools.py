@@ -63,7 +63,7 @@ class CheckBullyXexTests(unittest.TestCase):
             p.write_bytes(raw)
             with self.assertRaises(ValueError):
                 check_bully_xex.verify(p)
-            info = check_bully_xex.verify(p, allow_other_media_id=True)
+            info = check_bully_xex.verify(p, expected_sha256=(), allow_other_media_id=True)
             self.assertEqual(info["media_id"], 0x12345678)
 
 

@@ -51,10 +51,9 @@ def parse_trace(text: str) -> list[Snapshot]:
                 raise ValueError(
                     f"invalid descriptor sample at {elapsed}s: open={opened}, scanned={scanned}, limit={limit}"
                 )
-            expected_scan = min(limit, MAX_DESCRIPTOR_SCAN)
-            if scanned != expected_scan:
+            if scanned != limit:
                 raise ValueError(
-                    f"incomplete descriptor scan at {elapsed}s: scanned={scanned}, expected={expected_scan}"
+                    f"incomplete descriptor scan at {elapsed}s: scanned={scanned}, limit={limit}"
                 )
             snapshots.append(Snapshot(elapsed, memory[0], memory[1], opened, limit, scanned))
             memory = None
@@ -86,7 +85,7 @@ def validate(snapshots: list[Snapshot], minimum_seconds: int = 600,
             errors.append(
                 f"descriptor soft limit changed during soak: {first_limit} -> {item.fd_limit} at {item.seconds}s"
             )
-        if item.scanned_fds != min(item.fd_limit, MAX_DESCRIPTOR_SCAN):
+        if item.scanned_fds != item.fd_limit:
             errors.append(
                 f"descriptor scan incomplete at {item.seconds}s: "
                 f"scanned={item.scanned_fds}, limit={item.fd_limit}"

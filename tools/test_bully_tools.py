@@ -123,7 +123,7 @@ class Db16cycPatcherTests(unittest.TestCase):
 class BullySoakTests(unittest.TestCase):
     def test_accepts_ten_minute_stable_yard_soak(self) -> None:
         lines = []
-        for seconds in range(0, 601, 60):
+        for seconds in range(0, 601, 5):
             lines.append(f"Bully progress monitor alive: {seconds} seconds")
             lines.append("Bully memory: heap_live=1024 MiB overflow_heaps=2; heap report")
             lines.append("Bully descriptors: valid=1 open=42 limit=256 scanned=256")

@@ -15,6 +15,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import check_bully_xex  # noqa: E402
 import gen_bully_toml  # noqa: E402
 import patch_xenonrecomp_db16cyc  # noqa: E402
+import check_bully_soak  # noqa: E402
 
 
 def build_synthetic_xex2(title_id: int, media_id: int, entry: int = 0x82300000, image_base: int = 0x82000000, image_size: int = 0x01160000) -> bytes:
@@ -117,6 +118,34 @@ class Db16cycPatcherTests(unittest.TestCase):
             self.assertIn("__builtin_ia32_pause", p.read_text(encoding="utf-8"))
             s2 = patch_xenonrecomp_db16cyc.patch_file(p)
             self.assertEqual(s2, "already-patched")
+
+
+class BullySoakTests(unittest.TestCase):
+    def test_accepts_ten_minute_stable_yard_soak(self) -> None:
+        lines = []
+        for seconds in range(0, 601, 60):
+            lines.append(f"Bully progress monitor alive: {seconds} seconds")
+            lines.append(f"Bully memory: heap_live=1024 MiB overflow_heaps=2; heap report")
+        snapshots = check_bully_soak.parse_trace("\n".join(lines))
+        self.assertEqual(len(snapshots), 11)
+        self.assertEqual(check_bully_soak.validate(snapshots), [])
+
+    def test_rejects_short_soak_and_heap_growth(self) -> None:
+        snapshots = [
+            check_bully_soak.Snapshot(0, 1000, 1),
+            check_bully_soak.Snapshot(300, 4700, 70),
+        ]
+        errors = check_bully_soak.validate(snapshots)
+        self.assertTrue(any("requires at least 600s" in item for item in errors))
+        self.assertTrue(any("peak heap_live" in item for item in errors))
+        self.assertTrue(any("peak overflow_heaps" in item for item in errors))
+
+    def test_rejects_elapsed_clock_rollback(self) -> None:
+        with self.assertRaises(ValueError):
+            check_bully_soak.parse_trace(
+                "Bully progress monitor alive: 120 seconds\n"
+                "Bully progress monitor alive: 60 seconds"
+            )
 
 
 if __name__ == "__main__":

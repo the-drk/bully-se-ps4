@@ -19,6 +19,17 @@ on:
         required: false
         default: '00.01'
         type: string
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/ps4-build.yml'
+      - 'CMakeLists.txt'
+      - 'cmake/**'
+      - 'config/**'
+      - 'runtime/**'
+      - 'tests/**'
+      - 'third_party/**'
+      - 'tools/**'
   push:
     branches: [main]
     paths:

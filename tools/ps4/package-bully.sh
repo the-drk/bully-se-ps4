@@ -21,11 +21,8 @@ test -f "$kit/scripts/make-pkg.sh" || {
 }
 
 mkdir -p "$stage/sce_sys"
-if [ -f "$src/docs/media/ps4/icon0-bully.png" ]; then
-    cp "$src/docs/media/ps4/icon0-bully.png" "$stage/sce_sys/icon0.png"
-elif [ -f "$kit/samples/kit-test/sce_sys/icon0.png" ]; then
-    cp "$kit/samples/kit-test/sce_sys/icon0.png" "$stage/sce_sys/icon0.png"
-fi
+# Generate the project's own 512x512 Bully crest; never ship a generic sample icon.
+python3 "$src/tools/render_bully_icon.py" "$stage/sce_sys/icon0.png"
 
 export NO_RIGHT_SPRX=1
 bash "$kit/scripts/make-pkg.sh" "$stage" BLYT00001 "Bully SE" "$version" BULLYBOOT "$out"

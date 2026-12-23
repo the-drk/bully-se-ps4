@@ -6,14 +6,16 @@ Native PS4 homebrew port effort for *Bully: Scholarship Edition* (Xbox 360, NTSC
 
 ## Status
 
-**Phase 0, Phase 1, and Phase 2 complete** (`check-oelf: segments OK`, headless `BLYT00001` v`00.01` built locally; **Phase 3** `BULLY_PS4_RENDER=ON` Mesa 26.0.8 RADV / VideoOut bring-up in progress). See [docs/PLAN.md](docs/PLAN.md) for the full 8-phase engineering plan, verified `Default.xex` metadata, and agent handoff checklist.
+**Phases 0–2 complete; Phase 3 render build produced and still awaiting first-console validation; Phase 4 code-side timing/audio/input/save work is in place but hardware validation remains open.** Phase 5 yard-soak tooling is now being added; no playable yard milestone is claimed until the tutorial and 10-minute console soak pass. See [docs/PLAN.md](docs/PLAN.md) for the full 8-phase engineering plan, verified `Default.xex` metadata, and handoff checklist.
 
 | Phase | Status | Key Result |
 |---|---|---|
 | **0 — Foundation & CI** | Done | Asset-free runtime, host tests (12/12), GitHub Actions `ps4-build` green |
 | **1 — Recompilation** | Done | `XenonRecomp` exit `0`, **0** unrecognized ops (18 VMX/CR added), **0** `vcmpgtuh.` warnings, `164` boundaries, `2,748/2,748` static initializers |
 | **2 — Headless PS4 Boot Build** | Done | `175` imports (`146` impl / `29` stubbed), `eboot.bin` (42 MB, `check-oelf: segments OK`), `BLYT00001` v`00.01` (93 MB) w/ PS4 `.iso` auto-extraction |
-| **3 — RADV Render Build & HW Bring-up** | Built (untested on HW) | Mesa 26.0.8 RADV + VideoOut linked (`check-oelf: segments OK`), `eboot.bin` (65 MB), `BLYT00001` v`00.02` (139 MB) |
+| **3 — RADV Render Build & HW Bring-up** | Built; HW unverified | Mesa 26.0.8 RADV + VideoOut linked (`check-oelf: segments OK`), `eboot.bin` (65 MB), `BLYT00001` v`00.02` (139 MB) |
+| **4 — Audio, Input, Saves & Timing** | Code-side progress; HW pending | 30 fps default + opt-in 60 fps, audio callback guard and configurable XAudio core; gameplay parity not yet verified on console |
+| **5 — Tutorial & Yard Soak** | Instrumentation in progress | Added asset-free soak-log validator; opening sequence and 10-minute PS4 soak still require console testing |
 
 ## Repository Layout
 
@@ -23,6 +25,8 @@ Native PS4 homebrew port effort for *Bully: Scholarship Edition* (Xbox 360, NTSC
 - `runtime/` — Extracted generic Xbox 360 kernel, Xenos PM4 → SPIR-V Vulkan renderer, XAudio2/XMA decoder, and `runtime/ps4/` Orbis backend (CoD/IW-specific gameplay patches stripped).
 - `runtime/bully_hooks.cpp` — Bully-specific hook module gated behind `BULLY_USE_GUEST_HOOKS`.
 - `tools/check_bully_xex.py` — Validates XEX2 magic, Title ID `5454081A`, Media ID `0867AD86`, and optional SHA-256.
+- `tools/check_bully_soak.py` — Checks a PS4 `boot-trace.log` for a 10-minute memory-soak window and configurable heap/overflow bounds.
+- `tools/render_bully_icon.py` — Generates the native 512×512 Bully crest icon used in the FPKG; the package script no longer falls back to a generic kit icon.
 - `tools/gen_bully_toml.py` — Merges `config/bully-*.toml` and `XenonAnalyse` output into XenonRecomp `config/BULLY.toml` + `config/BULLY_switch_tables.toml`.
 - `tools/patch_xenonrecomp_db16cyc.py` — Ensures `XenonRecomp` emits `__builtin_ia32_pause()` for `db16cyc` (`0x7FFFFB78`).
 - `tools/recomp_bully.sh` — Host recompilation pipeline (`XenonAnalyse` → `gen_bully_toml.py` → `XenonRecomp`).
@@ -55,6 +59,9 @@ bash tools/build_ps4_boot.sh
 
 # Package BLYT00001 locally (never publish builds containing game-derived code)
 bash tools/ps4/package-bully.sh
+
+# After a PS4 yard run, validate the 10-minute memory soak from its trace:
+python3 tools/check_bully_soak.py /path/to/boot-trace.log
 ```
 
 On the PS4, place extracted disc files in `/data/bully-se-ps4/game/` (or drop your `.iso` in `/data/bully-se-ps4/`). Optional marker files:

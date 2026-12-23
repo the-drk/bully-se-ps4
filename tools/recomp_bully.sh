@@ -38,7 +38,8 @@ if [ ! -f "$ROOT/config/BULLY.toml" ]; then
         --template "$ROOT/config/BULLY.toml.template" \
         --base-switches "$ANALYSE_TOML" \
         --out-toml "$ROOT/config/BULLY.toml" \
-        --out-switches "$ROOT/config/BULLY_switch_tables.toml"
+        --out-switches "$ROOT/config/BULLY_switch_tables.toml" \
+        --ppc-output-dir "$PPC"
     echo "NOTE: Fill Phase 1 CRT/setjmp/longjmp addresses in config/BULLY.toml before final recompilation."
 else
     python3 "$ROOT/tools/gen_bully_toml.py" \
@@ -46,12 +47,28 @@ else
         --template "$ROOT/config/BULLY.toml" \
         --base-switches "$ANALYSE_TOML" \
         --out-toml "$ROOT/config/BULLY.toml" \
-        --out-switches "$ROOT/config/BULLY_switch_tables.toml" || true
+        --out-switches "$ROOT/config/BULLY_switch_tables.toml" \
+        --ppc-output-dir "$PPC"
 fi
 
 rm -rf "$PPC" && mkdir -p "$PPC"
-( cd "$ROOT/config" && "$XENON_DIR/build/XenonRecomp/XenonRecomp" BULLY.toml "$XENON_DIR/XenonUtils/ppc_context.h" ) > "$LOG" 2>&1 || true
+( cd "$ROOT/config" && "$XENON_DIR/build/XenonRecomp/XenonRecomp" BULLY.toml "$XENON_DIR/XenonUtils/ppc_context.h" ) > "$LOG" 2>&1
 
-echo "switch-case errors: $(grep -c 'trying to jump outside function' "$LOG" || true)"
-echo "unrecognized instructions: $(grep -c 'Unrecognized instruction' "$LOG" || true)"
-echo "files generated: $(ls -1 "$PPC" 2>/dev/null | wc -l)  (log: $LOG)"
+switch_errors="$(grep -c 'trying to jump outside function' "$LOG" || true)"
+unrecognized="$(grep -c 'Unrecognized instruction' "$LOG" || true)"
+printf "switch-case errors: %s\\nunrecognized instructions: %s\\n" "$switch_errors" "$unrecognized"
+if [ "$switch_errors" -ne 0 ] || [ "$unrecognized" -ne 0 ]; then
+    echo "XenonRecomp reported unresolved control-flow or instruction errors; see $LOG" >&2
+    exit 1
+fi
+for required in ppc_config.h ppc_context.h ppc_recomp_shared.h ppc_func_mapping.cpp kernel_imports.txt; do
+    if [ ! -s "$PPC/$required" ]; then
+        echo "XenonRecomp output is incomplete: missing $PPC/$required (log: $LOG)" >&2
+        exit 1
+    fi
+done
+if ! compgen -G "$PPC/ppc_recomp.*.cpp" > /dev/null; then
+    echo "XenonRecomp produced no PPC translation units in $PPC (log: $LOG)" >&2
+    exit 1
+fi
+echo "XenonRecomp output validated in $PPC (log: $LOG)"

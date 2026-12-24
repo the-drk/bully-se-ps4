@@ -243,9 +243,10 @@ int main()
 #endif
     if (!platform::StartThread(Deadline, nullptr, 2 * 1024 * 1024, PS4_THREAD_PREFIX "-progress")) return 1;
     char app[] = PS4_APP_NAME;
-    char xex[] = PS4_DATA_ROOT "/game/default.xex";
+    std::string xexPath = ps4iso::FindDefaultXex(PS4_DATA_ROOT "/game").string();
+    if (xexPath.empty()) xexPath = PS4_DATA_ROOT "/game/default.xex";
     char game[] = PS4_DATA_ROOT "/game";
-    char* argv[] = {app, xex, game, nullptr};
+    char* argv[] = {app, xexPath.data(), game, nullptr};
     const int result = mw2::Run(3, argv);
     char trace[96];
     std::snprintf(trace, sizeof trace, PS4_GAME_LABEL " runtime returned: code %d", result);

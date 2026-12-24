@@ -61,12 +61,31 @@ namespace ps4iso
         return candidates;
     }
 
+    inline std::filesystem::path FindDefaultXex(const std::filesystem::path& gameDir)
+    {
+        std::error_code ec;
+        const auto direct = gameDir / kDefaultXex;
+        if (std::filesystem::is_regular_file(direct, ec) && !ec) return direct;
+        ec.clear();
+        if (!std::filesystem::is_directory(gameDir, ec) || ec) return {};
+        for (const auto& entry : std::filesystem::directory_iterator(gameDir, ec))
+        {
+            if (ec) break;
+            std::error_code entryEc;
+            if (!entry.is_regular_file(entryEc) || entryEc) continue;
+            std::string name = entry.path().filename().string();
+            if (name.size() != 11) continue;
+            for (char& c : name) c = char(std::tolower(static_cast<unsigned char>(c)));
+            if (name == kDefaultXex) return entry.path();
+        }
+        return {};
+    }
+
     inline bool NeedsExtraction(const std::filesystem::path& gameDir)
     {
         std::error_code ec;
         if (std::filesystem::exists(gameDir / kMarkerName, ec)) return true;
-        ec.clear();
-        return !std::filesystem::is_regular_file(gameDir / kDefaultXex, ec);
+        return FindDefaultXex(gameDir).empty();
     }
 
     inline void EmitTrace(TraceFn trace, const char* message)

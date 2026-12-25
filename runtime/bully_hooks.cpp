@@ -5,7 +5,6 @@
 // never reference missing generated sub_XXXXXXXX symbols.
 #include "title.h"
 #include "guest.h"
-#include "kernel/kernel.h"
 #include "log.h"
 
 #include <atomic>
@@ -42,6 +41,7 @@ namespace bully
 }
 
 #if defined(BULLY_TITLE) && (defined(BULLY_USE_GUEST_HOOKS) || defined(BULLY_PS4_RENDER))
+#include "kernel/kernel.h"
 #include <ppc_recomp_shared.h>
 #include <thread>
 

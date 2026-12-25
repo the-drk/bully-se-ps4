@@ -117,6 +117,10 @@ int main()
 
     // 4. Already extracted with no marker -> AlreadyReady without calling extractor
     ResetState();
+#if defined(BULLY_TITLE)
+    // Bully's extraction is complete only with its stream image in place.
+    WriteEmpty(gameDir / "Stream" / "World.img");
+#endif
     {
         std::string err;
         assert(ps4iso::EnsureGameExtracted(dataDir, gameDir, FakeExtract, RecordTrace, &err) ==

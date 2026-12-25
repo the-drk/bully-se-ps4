@@ -81,11 +81,41 @@ namespace ps4iso
         return {};
     }
 
+    inline bool HasBullyWorldImg(const std::filesystem::path& gameDir)
+    {
+        std::error_code ec;
+        if (!std::filesystem::is_directory(gameDir, ec) || ec) return false;
+        auto findChildInsensitive = [](const std::filesystem::path& dir, const char* want) -> std::filesystem::path {
+            std::error_code dec;
+            const auto direct = dir / want;
+            if (std::filesystem::exists(direct, dec) && !dec) return direct;
+            dec.clear();
+            if (!std::filesystem::is_directory(dir, dec) || dec) return {};
+            const std::string wantLower = want;
+            for (const auto& entry : std::filesystem::directory_iterator(dir, dec))
+            {
+                if (dec) break;
+                std::string name = entry.path().filename().string();
+                if (name.size() != wantLower.size()) continue;
+                for (char& c : name) c = char(std::tolower(static_cast<unsigned char>(c)));
+                if (name == wantLower) return entry.path();
+            }
+            return {};
+        };
+        const auto streamDir = findChildInsensitive(gameDir, "stream");
+        if (streamDir.empty()) return false;
+        return !findChildInsensitive(streamDir, "world.img").empty();
+    }
+
     inline bool NeedsExtraction(const std::filesystem::path& gameDir)
     {
         std::error_code ec;
         if (std::filesystem::exists(gameDir / kMarkerName, ec)) return true;
-        return FindDefaultXex(gameDir).empty();
+        if (FindDefaultXex(gameDir).empty()) return true;
+#if defined(BULLY_TITLE)
+        if (!HasBullyWorldImg(gameDir)) return true;
+#endif
+        return false;
     }
 
     inline void EmitTrace(TraceFn trace, const char* message)

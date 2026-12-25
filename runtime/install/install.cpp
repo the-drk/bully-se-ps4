@@ -367,6 +367,11 @@ namespace
 #if defined(BO3_TITLE)
         if (endsWith(".xpak")) return true;
 #endif
+#if defined(BULLY_TITLE)
+        if (lower.rfind("$systemupdate/", 0) == 0 || lower == "$systemupdate") return false;
+        if (lower == "default.xex") return false; // copied separately as the title executable
+        return true;
+#endif
         return endsWith(".ff") || endsWith(".pak") || endsWith(".bik") || endsWith(".bikbe") || lower == "nxeart";
     }
 
@@ -428,7 +433,7 @@ namespace
         std::vector<const install::Source::File*> files;
         for (const auto& file : source.FolderFiles())
             if (IsFolderFile(file.name)) files.push_back(&file);
-#if defined(BO3_TITLE)
+#if defined(BO3_TITLE) || defined(BULLY_TITLE)
         for (const auto& file : source.DeepFiles())
             if (IsFolderFile(file.name)) files.push_back(&file);
 #endif

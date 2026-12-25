@@ -486,7 +486,7 @@ namespace
         std::lock_guard g(g_missingLock);
         auto [it, inserted] = g_missing.try_emplace(key, 0);
         it->second++;
-        if (inserted && g_missing.size() <= 16)
+        if (inserted && g_missing.size() <= 64)
             LOGW("file not found via %s: %s%s", operation, key.c_str(),
                  detail && *detail ? detail : "");
     }

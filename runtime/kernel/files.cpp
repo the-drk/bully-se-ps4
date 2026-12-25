@@ -479,15 +479,14 @@ namespace
     void NoteMissing(const char* operation, const std::string& guestPath,
                      const char* detail = "")
     {
-        if constexpr (!diag::kOn) return;
         // An empty name means the open carried no ANSI_STRING at all, which is a
         // different bug from a genuinely absent file.
         const std::string key = guestPath.empty() ? "<no name in OBJECT_ATTRIBUTES>" : guestPath;
         std::lock_guard g(g_missingLock);
         auto [it, inserted] = g_missing.try_emplace(key, 0);
         it->second++;
-        if (inserted)
-            LOGK("file not found via %s: %s%s", operation, key.c_str(),
+        if (inserted && g_missing.size() <= 16)
+            LOGW("file not found via %s: %s%s", operation, key.c_str(),
                  detail && *detail ? detail : "");
     }
 

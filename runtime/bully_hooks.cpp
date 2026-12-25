@@ -74,6 +74,30 @@ BULLY_TRACE_INIT("b7", 824B3DE8)
 PPC_FUNC_IMPL(__imp__sub_821904F8);
 PPC_FUNC_IMPL(__imp__sub_82190498);
 PPC_FUNC_IMPL(__imp__sub_821BCF20);
+PPC_FUNC_IMPL(__imp__sub_825B6668);
+
+PPC_FUNC(sub_825B6668)
+{
+    const uint32_t table = ctx.r3.u32;
+    const uint32_t idx   = ctx.r4.u32;
+    if (idx <= 126 && table >= 0x80000000u && table < 0xC0000000u)
+    {
+        const uint32_t entry = table + idx * 12u;
+        const uint32_t used  = *reinterpret_cast<const be32*>(base + entry + 0);
+        const uint32_t fn    = *reinterpret_cast<const be32*>(base + entry + 4);
+        const uint32_t param = *reinterpret_cast<const be32*>(base + entry + 8);
+        if (used != 0 && (fn == 0 || PPC_LOOKUP_FUNC(base, fn) == nullptr))
+        {
+            static std::atomic<uint32_t> s_cnt{0};
+            if (s_cnt.fetch_add(1, std::memory_order_relaxed) < 16)
+                LOGW("bad dispatch 825B6668: lr=%08X table=%08X idx=%u entry=%08X fn=%08X param=%08X",
+                     uint32_t(ctx.lr), table, idx, entry, fn, param);
+            ctx.r3.u64 = 0x800700B6u;
+            return;
+        }
+    }
+    __imp__sub_825B6668(ctx, base);
+}
 
 PPC_FUNC(sub_821BCF20)
 {

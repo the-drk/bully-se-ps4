@@ -92,7 +92,7 @@ PPC_FUNC(sub_82190498)
 
 PPC_FUNC(sub_821904F8)
 {
-    constexpr uint32_t kState = 0x82DFAD84u; // lis r11,-32032; addi r31,r11,-20992
+    constexpr uint32_t kState = 0x82DFAE00u; // lis r11,-32032 (0x82E00000); addi r31,r11,-20992
     const uint32_t buf0 = *reinterpret_cast<const be32*>(base + kState + 0);
     const uint32_t sz0  = *reinterpret_cast<const be32*>(base + kState + 4);
     const uint32_t rd0  = *reinterpret_cast<const be32*>(base + kState + 8);

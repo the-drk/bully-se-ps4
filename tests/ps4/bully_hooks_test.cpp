@@ -1,0 +1,62 @@
+// Runs the Bully guest hooks against a fake guest: which calls reach the
+// original function, and which the hook turns away.
+#include "guest.h"
+#include <ppc_recomp_shared.h>
+#include <cstdio>
+#include <vector>
+
+namespace
+{
+    int g_streamCalls = 0, g_dispatchCalls = 0, g_failures = 0;
+
+    void Check(bool ok, const char* what)
+    {
+        if (!ok) { std::printf("FAIL: %s\n", what); ++g_failures; }
+    }
+}
+
+#define STUB(address) PPC_FUNC_IMPL(__imp__sub_##address) { (void)ctx; (void)base; }
+STUB(828D8DB8) STUB(821CE9B8) STUB(82192740) STUB(823105D0) STUB(823BD6A0)
+STUB(822BB940) STUB(8248FAF0) STUB(824B3DE8) STUB(821904F8) STUB(82190498) STUB(821BCF20)
+PPC_FUNC_IMPL(__imp__sub_824920E0) { (void)base; ++g_streamCalls; ctx.r3.u64 = 1; }
+PPC_FUNC_IMPL(__imp__sub_825B6668) { (void)base; ++g_dispatchCalls; ctx.r3.u64 = 0; }
+
+PPC_FUNC(sub_824920E0);
+PPC_FUNC(sub_825B6668);
+
+static void KnownFunction(PPCContext&, uint8_t*) {}
+PPCFunc* FakeLookup(uint32_t address) { return address == 0x82100000u ? KnownFunction : nullptr; }
+
+int main()
+{
+    // Only the first 64 KB at 0x80000000 is ever touched; bias the base to it.
+    std::vector<uint8_t> memory(0x10000);
+    uint8_t* base = reinterpret_cast<uint8_t*>(reinterpret_cast<uintptr_t>(memory.data()) - 0x80000000u);
+    auto put16 = [&](uint32_t at, uint16_t v) { *reinterpret_cast<be16*>(&memory[at]) = v; };
+    auto put32 = [&](uint32_t at, uint32_t v) { *reinterpret_cast<be32*>(&memory[at]) = v; };
+
+    PPCContext ctx;
+    auto stream = [&](uint16_t count) {
+        put16(0x100, count);
+        ctx.r4.u64 = 0; ctx.r5.u64 = 0x80000100u; ctx.r3.u64 = 7;
+        sub_824920E0(ctx, base);
+    };
+    stream(16);
+    Check(g_streamCalls == 1, "a plausible count reaches the original");
+    stream(2730);
+    Check(g_streamCalls == 2, "the largest accepted count reaches the original");
+    stream(34727);   // the 833448-byte request seen on the console
+    Check(g_streamCalls == 2 && ctx.r3.u32 == 0, "an oversized count is turned away");
+
+    auto dispatch = [&](uint32_t fn) {
+        put32(0x200, 1); put32(0x204, fn); put32(0x208, 0);
+        ctx.r3.u64 = 0x80000200u; ctx.r4.u64 = 0;
+        sub_825B6668(ctx, base);
+    };
+    dispatch(0x82100000u);
+    Check(g_dispatchCalls == 1, "a known callback is dispatched");
+    dispatch(0x825ADAD8u);
+    Check(g_dispatchCalls == 1 && ctx.r3.u32 == 0x800700B6u, "an unmapped callback is refused");
+
+    return g_failures != 0;
+}

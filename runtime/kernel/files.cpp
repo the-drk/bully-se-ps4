@@ -11,6 +11,7 @@
 // written, truncated and deleted. A downloadable content package is mounted
 // too, read-only, and read where it lies.
 #include <ppc_recomp_shared.h>
+#include "dir_cache.h"
 #include "kernel.h"
 #include "dirty_disc.h"
 #include "objects.h"
@@ -133,6 +134,17 @@ namespace
     constexpr size_t kMaxOpenReadOnly = 64;
     std::mutex g_poolLock;
     std::vector<FileObject*> g_openPool;
+#ifndef _WIN32
+    DirCache g_dirCache;
+#endif
+
+    // Something was created or removed, so cached listings may be out of date.
+    void ForgetListings()
+    {
+#ifndef _WIN32
+        g_dirCache.Clear();
+#endif
+    }
 
     void RemoveFromPool(FileObject* f)
     {
@@ -212,6 +224,7 @@ namespace
         {
             std::error_code ec;
             fs::remove_all(path, ec);
+            ForgetListings();
         }
     }
 
@@ -290,39 +303,8 @@ namespace
                 { current = e.path(); return true; }
             }
 #else
-            static std::mutex s_dirCacheLock;
-            static std::map<std::string, std::map<std::string, std::string>> s_dirCache;
-            auto toLower = [](std::string s) {
-                for (char& c : s) c = char(std::tolower(uint8_t(c)));
-                return s;
-            };
-            const std::string dirKey = current.string();
-            const std::string wantKey = toLower(name);
             std::string foundName;
-            {
-                std::lock_guard g(s_dirCacheLock);
-                auto it = s_dirCache.find(dirKey);
-                if (it == s_dirCache.end())
-                {
-                    DIR* dir = opendir(dirKey.c_str());
-                    if (!dir)
-                    {
-                        LOGW("ResolveInsensitive: opendir(%s) failed for %s (errno=%d)", dirKey.c_str(), name.c_str(), errno);
-                        return false;
-                    }
-                    std::map<std::string, std::string> entries;
-                    while (struct dirent* ent = readdir(dir))
-                    {
-                        const std::string have(ent->d_name);
-                        entries.emplace(toLower(have), have);
-                    }
-                    closedir(dir);
-                    it = s_dirCache.emplace(dirKey, std::move(entries)).first;
-                }
-                if (auto fit = it->second.find(wantKey); fit != it->second.end())
-                    foundName = fit->second;
-            }
-            if (!foundName.empty())
+            if (g_dirCache.Find(current.string(), name, foundName))
             {
                 current = current / foundName;
                 return true;
@@ -803,6 +785,7 @@ namespace
         {
             if (!existed && !fs::create_directories(resolved, ec))
                 return X_STATUS_OBJECT_NAME_NOT_FOUND;
+            if (!existed) ForgetListings();
             f->isDirectory = true;
             information = existed ? FILE_OPENED : FILE_CREATED;
         }
@@ -826,6 +809,7 @@ namespace
                 NoteMissing(operation, guestPath, " (host file open failed)");
                 return X_STATUS_OBJECT_NAME_NOT_FOUND;
             }
+            if (!existed) ForgetListings();
             if (!f->writable) RegisterReadOnly(f.get());
             f->size = truncate ? 0 : fs::file_size(resolved, ec);
             if (!truncate && (ec || f->size == 0) && f->handle)

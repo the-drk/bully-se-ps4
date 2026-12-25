@@ -221,11 +221,26 @@ namespace
                 { current = e.path(); return true; }
             }
 #else
+            auto eqInsensitive = [](const std::string& a, const char* b) {
+                const size_t n = std::strlen(b);
+                if (a.size() != n) return false;
+                for (size_t i = 0; i < n; ++i)
+                    if (std::tolower(uint8_t(a[i])) != std::tolower(uint8_t(b[i]))) return false;
+                return true;
+            };
+            const bool wantLog = eqInsensitive(name, "CARNIVAL.sea") || eqInsensitive(name, "FREAK.sea");
             DIR* dir = opendir(current.c_str());
-            if (!dir) return false;
+            if (!dir)
+            {
+                if (wantLog)
+                    LOGW("ResolveInsensitive: opendir(%s) failed for %s (errno=%d)", current.c_str(), name.c_str(), errno);
+                return false;
+            }
             bool matched = false;
+            uint32_t scanned = 0;
             while (struct dirent* ent = readdir(dir))
             {
+                ++scanned;
                 const std::string have(ent->d_name);
                 if (have.size() != name.size()) continue;
                 if (std::equal(have.begin(), have.end(), name.begin(),
@@ -238,6 +253,8 @@ namespace
             }
             closedir(dir);
             if (matched) return true;
+            if (wantLog)
+                LOGW("ResolveInsensitive: no match for %s in %s (scanned=%u)", name.c_str(), current.c_str(), scanned);
 #endif
             return false;
         };

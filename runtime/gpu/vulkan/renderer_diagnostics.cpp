@@ -68,7 +68,8 @@ namespace vk::renderer::detail
     // is no window, and the only way to compare two runs.
     const char* FrameDumpDirectory()
     {
-        static const char* dir = diag::Text("MW2_DUMP_FRAMES");
+        // Diagnostic build: dumps go to the console's data folder unless MW2_DUMP_FRAMES says otherwise.
+        static const char* dir = diag::Text("MW2_DUMP_FRAMES") ?: "/data/bully-se-ps4/dumps";
         return dir;
     }
 
@@ -78,7 +79,8 @@ namespace vk::renderer::detail
     // fixed second of the same scripted run is the same moment.
     bool FrameDumpDue()
     {
-        static const double after = diag::Real("MW2_DUMP_FRAMES_AFTER_SECONDS");
+        // Diagnostic build: the first dump is taken 15 seconds in unless MW2_DUMP_FRAMES_AFTER_SECONDS says otherwise.
+        static const double after = diag::Real("MW2_DUMP_FRAMES_AFTER_SECONDS", 15.0);
         if (after <= 0.0) return true;
         static const std::chrono::steady_clock::time_point start =
             std::chrono::steady_clock::now();
@@ -809,7 +811,8 @@ namespace vk::renderer::detail
         }
 
         static const bool onlyWorld = diag::Flag("MW2_DUMP_WORLD_FRAMES");
-        static const bool targetsToo = diag::Flag("MW2_DUMP_TARGETS");
+        // Diagnostic build: targets are dumped too unless MW2_DUMP_TARGETS is set to a value that turns them off.
+        static const bool targetsToo = diag::Text("MW2_DUMP_TARGETS") ? diag::Flag("MW2_DUMP_TARGETS") : true;
         if (plan.dump && !frame.empty() && (!onlyWorld || worldDrawn))
         {
             char name[64];

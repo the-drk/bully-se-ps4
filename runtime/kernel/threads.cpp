@@ -115,9 +115,18 @@ namespace
             }
         }
 
-        void Exit()
+        void Exit(uint32_t exitStatus = 0)
         {
             Forget(threadId);
+            if (pcr)
+            {
+                const uint32_t kthread = uint32_t(*GuestPtr<be32>(pcr + 256));
+                if (kthread)
+                {
+                    *GuestPtr<be32>(kthread + 4) = 1;            // DISPATCHER_HEADER.SignalState = 1
+                    *GuestPtr<be32>(kthread + 320) = exitStatus; // KTHREAD.ExitStatus
+                }
+            }
             std::lock_guard held(DispatcherLock());
             exited = true;
             Wake();
@@ -162,7 +171,7 @@ namespace
             fn(ctx, guest::Base());
             LOGK("thread %u returned", threadId);
             crash::UnregisterThread();
-            Exit();
+            Exit(ctx.r3.u32);
         }
     };
 }

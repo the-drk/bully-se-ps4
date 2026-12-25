@@ -180,6 +180,25 @@ PPC_FUNC(__imp__VdSwap)
         const uint32_t h = fetch ? ((size >> 13) & 0x1FFF) + 1 : kDisplayHeight;
         LOGI("VdSwap #%llu: lr=%08X front=%08X size=%ux%u ring=%08X",
              static_cast<unsigned long long>(seq), uint32_t(ctx.lr), frontBuffer, w, h, ctx.r3.u32);
+        if (seq == 1 || seq == 2 || seq == 10 || seq == 60)
+        {
+            uint32_t sp = ctx.r1.u32;
+            char trace[256];
+            int pos = std::snprintf(trace, sizeof trace, "VdSwap #%llu stack:",
+                                    static_cast<unsigned long long>(seq));
+            for (int depth = 0; depth < 8 && sp >= 0x80000000u && sp < 0xC0000000u && pos < int(sizeof(trace)) - 16; ++depth)
+            {
+                const auto* back = GuestPtr<be32>(sp);
+                const uint32_t nextSp = back ? uint32_t(*back) : 0;
+                if (nextSp <= sp || nextSp >= 0xC0000000u || nextSp - sp > 0x100000u) break;
+                const auto* savedLr = GuestPtr<be32>(nextSp - 8u);
+                const uint32_t ret = savedLr ? uint32_t(*savedLr) : 0;
+                if (!ret) break;
+                pos += std::snprintf(trace + pos, sizeof(trace) - pos, " %08X", ret);
+                sp = nextSp;
+            }
+            LOGI("%s", trace);
+        }
     }
     gpu::Swap();
     // The game is away: the title waits here, once a frame, until it is

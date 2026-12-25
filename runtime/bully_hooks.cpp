@@ -43,7 +43,7 @@ namespace bully
 #include <ppc_recomp_shared.h>
 #include <thread>
 
-PPC_EXTERN_FUNC(__imp__sub_828D8DB8);
+extern "C" PPC_FUNC_IMPL(__imp__sub_828D8DB8);
 
 PPC_FUNC(sub_828D8DB8)
 {

@@ -415,12 +415,12 @@ namespace
         std::string lower = name;
         for (char& c : lower) c = char(std::tolower(uint8_t(c)));
 #if defined(BULLY_TITLE)
-        // Bully's files one folder down (Stream/world.img and the like) are the
-        // game's; only the update's system folder is left out.
+        // Bully's files in its folders, at any depth (Stream/world.img,
+        // Config/hdt/font.HDT), are the game's; only the update's system folder
+        // is left out.
         if (lower.find_first_of("\\:") != std::string::npos) return false;
         const size_t slash = lower.find('/');
         if (slash == std::string::npos || slash == 0 || slash + 1 >= lower.size()) return false;
-        if (lower.find('/', slash + 1) != std::string::npos) return false;
         return lower.compare(0, slash, "$systemupdate") != 0;
 #endif
         const std::string prefix = std::string(kDiscFolder) + "/";

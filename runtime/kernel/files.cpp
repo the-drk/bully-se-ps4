@@ -723,8 +723,12 @@ namespace
                                    : FILE_OPENED;
         }
         handleOut = InsertHandle(f);
+        static std::atomic<uint32_t> s_openLogCount{0};
         if (TraceFiles())
             LOGK("open %s -> %s (%s)", guestPath.c_str(), resolved.string().c_str(),
+                 f->writable ? "writable" : "read-only");
+        else if (s_openLogCount.fetch_add(1, std::memory_order_relaxed) < 64)
+            LOGI("open ok: %s -> %s (%s)", guestPath.c_str(), resolved.string().c_str(),
                  f->writable ? "writable" : "read-only");
         return X_STATUS_SUCCESS;
     }

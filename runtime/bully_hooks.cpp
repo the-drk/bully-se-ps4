@@ -77,25 +77,34 @@ PPC_FUNC_IMPL(__imp__sub_821904F8);
 PPC_FUNC_IMPL(__imp__sub_82190498);
 PPC_FUNC_IMPL(__imp__sub_821BCF20);
 PPC_FUNC_IMPL(__imp__sub_825B6668);
-PPC_FUNC_IMPL(__imp__sub_823BEEC0);
+PPC_FUNC_IMPL(__imp__sub_824920E0);
 
-PPC_FUNC(sub_823BEEC0)
+PPC_FUNC(sub_824920E0)
 {
-    const uint32_t req = ctx.r3.u32;
-    const uint32_t caller = uint32_t(ctx.lr);
-    __imp__sub_823BEEC0(ctx, base);
-    if (ctx.r3.u32 == 0 && req != 0)
+    const uint32_t slot = ctx.r4.u32;
+    const uint32_t data = ctx.r5.u32;
+    if (slot <= 491 && data >= 0x80000000u && data < 0xC0000000u)
     {
-        const uint32_t fb = kernel::AllocateGuest(req, 16);
-        if (fb)
+        const uint16_t count1 = *reinterpret_cast<const be16*>(base + data + 0);
+        const uint16_t count2 = *reinterpret_cast<const be16*>(base + data + 2);
+        const uint32_t bytes1 = uint32_t(count1) * 24u;
+        if (bytes1 > 0x10000u)
         {
-            std::memset(base + fb, 0, req);
-            ctx.r3.u64 = fb;
+            static std::atomic<uint32_t> s_badCnt{0};
+            if (s_badCnt.fetch_add(1, std::memory_order_relaxed) < 8)
+            {
+                const uint32_t w0 = *reinterpret_cast<const be32*>(base + data + 0);
+                const uint32_t w1 = *reinterpret_cast<const be32*>(base + data + 4);
+                const uint32_t w2 = *reinterpret_cast<const be32*>(base + data + 8);
+                const uint32_t w3 = *reinterpret_cast<const be32*>(base + data + 12);
+                LOGW("bad stream 824920E0: slot=%u count1=%u (%u B) count2=%u data=%08X [%08X %08X %08X %08X]",
+                     slot, uint32_t(count1), bytes1, uint32_t(count2), data, w0, w1, w2, w3);
+            }
+            ctx.r3.u64 = 0;
+            return;
         }
-        static std::atomic<uint32_t> s_fbCnt{0};
-        if (s_fbCnt.fetch_add(1, std::memory_order_relaxed) < 16)
-            LOGW("malloc fallback 823BEEC0: lr=%08X size=%u -> %08X", caller, req, fb);
     }
+    __imp__sub_824920E0(ctx, base);
 }
 
 PPC_FUNC(sub_825B6668)

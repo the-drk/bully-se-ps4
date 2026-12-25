@@ -40,6 +40,7 @@
 #include <mutex>
 #include <string>
 
+#include <dirent.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <vector>
@@ -210,6 +211,7 @@ namespace
             std::error_code ec;
             if (fs::exists(direct, ec)) { current = direct; return true; }
             if (!fs::is_directory(current, ec)) return false;
+#ifdef _WIN32
             for (auto& e : fs::directory_iterator(current, ec))
             {
                 std::string have = e.path().filename().string();
@@ -218,6 +220,25 @@ namespace
                                [](char a, char b){ return std::tolower(uint8_t(a)) == std::tolower(uint8_t(b)); }))
                 { current = e.path(); return true; }
             }
+#else
+            DIR* dir = opendir(current.c_str());
+            if (!dir) return false;
+            bool matched = false;
+            while (struct dirent* ent = readdir(dir))
+            {
+                const std::string have(ent->d_name);
+                if (have.size() != name.size()) continue;
+                if (std::equal(have.begin(), have.end(), name.begin(),
+                               [](char a, char b){ return std::tolower(uint8_t(a)) == std::tolower(uint8_t(b)); }))
+                {
+                    current = current / have;
+                    matched = true;
+                    break;
+                }
+            }
+            closedir(dir);
+            if (matched) return true;
+#endif
             return false;
         };
 

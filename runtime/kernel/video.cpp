@@ -169,6 +169,18 @@ PPC_FUNC(__imp__VdSwap)
         dwords[i++] = fetch ? ((size >> 13) & 0x1FFF) + 1 : kDisplayHeight;
         while (i < kReservedDwords) dwords[i++] = kType2Nop;
     }
+    static uint64_t s_swapSeq = 0;
+    const uint64_t seq = ++s_swapSeq;
+    if (seq <= 3 || seq == 10 || seq == 60 || seq == 120 || seq == 300)
+    {
+        const auto* fetch = GuestPtr<be32>(ctx.r4.u32);
+        const uint32_t frontBuffer = ctx.r8.u32 ? uint32_t(*GuestPtr<be32>(ctx.r8.u32)) : 0;
+        const uint32_t size = fetch ? uint32_t(fetch[2]) : 0;
+        const uint32_t w = fetch ? (size & 0x1FFF) + 1 : kDisplayWidth;
+        const uint32_t h = fetch ? ((size >> 13) & 0x1FFF) + 1 : kDisplayHeight;
+        LOGI("VdSwap #%llu: lr=%08X front=%08X size=%ux%u ring=%08X",
+             static_cast<unsigned long long>(seq), uint32_t(ctx.lr), frontBuffer, w, h, ctx.r3.u32);
+    }
     gpu::Swap();
     // The game is away: the title waits here, once a frame, until it is
     // back. Rendered on, its frames are let go unseen and the run takes more

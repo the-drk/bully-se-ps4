@@ -71,6 +71,22 @@ BULLY_TRACE_INIT("b6", 8248FAF0)
 BULLY_TRACE_INIT("b7", 824B3DE8)
 #undef BULLY_TRACE_INIT
 
+PPC_FUNC_IMPL(__imp__sub_821904F8);
+
+PPC_FUNC(sub_821904F8)
+{
+    constexpr uint32_t kState = 0x82DFAD84u; // lis r11,-32032; addi r31,r11,-20992
+    const uint32_t buf0 = *reinterpret_cast<const be32*>(base + kState + 0);
+    const uint32_t sz0  = *reinterpret_cast<const be32*>(base + kState + 4);
+    const uint32_t rd0  = *reinterpret_cast<const be32*>(base + kState + 8);
+    LOGI("t12 enter 821904F8: buf=%08X size=%u read=%u", buf0, sz0, rd0);
+    __imp__sub_821904F8(ctx, base);
+    const uint32_t buf1 = *reinterpret_cast<const be32*>(base + kState + 0);
+    const uint32_t sz1  = *reinterpret_cast<const be32*>(base + kState + 4);
+    const uint32_t rd1  = *reinterpret_cast<const be32*>(base + kState + 8);
+    LOGI("t12 exit  821904F8: buf=%08X size=%u read=%u", buf1, sz1, rd1);
+}
+
 PPC_FUNC(sub_828D8DB8)
 {
     static std::atomic<uint64_t> s_calls{0};

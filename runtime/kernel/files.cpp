@@ -108,6 +108,7 @@ namespace
         const ReadVolume::Entry* entry = nullptr;
         int descriptor = -1;
         uint64_t position = 0;
+        bool evicted = false;
         std::mutex lock;
         // Whether it is a fastfile, which the title's database thread loads a
         // level from (title_pulse.h); -1 until it has been read from.
@@ -126,25 +127,93 @@ namespace
 #endif
 
         const char* TypeName() const override { return "file"; }
-        ~FileObject() override
+        ~FileObject() override;
+    };
+
+    constexpr size_t kMaxOpenReadOnly = 64;
+    std::mutex g_poolLock;
+    std::vector<FileObject*> g_openPool;
+
+    void RemoveFromPool(FileObject* f)
+    {
+        std::lock_guard pg(g_poolLock);
+        for (size_t i = 0; i < g_openPool.size(); ++i)
         {
-            // Writable is only ever true inside a mounted save package -- the
-            // disc is read-only and a write anywhere else is discarded before it
-            // reaches a handle -- so this is paid on saves and nothing else, and
-            // it puts the bytes on storage before the title is told the handle
-            // has gone. Pointless for one that is about to be deleted.
-            if (handle && writable && !deleteOnClose) kernel::SyncStream(handle);
-            if (handle) std::fclose(handle);
-            if (volume) volume->Release(descriptor);
-            // NT has no delete call of its own: a caller marks the file and the
-            // deletion happens when the last handle goes.
-            if (deleteOnClose)
+            if (g_openPool[i] == f)
             {
-                std::error_code ec;
-                fs::remove_all(path, ec);
+                g_openPool.erase(g_openPool.begin() + ptrdiff_t(i));
+                break;
             }
         }
-    };
+    }
+
+    void EvictForReadOnly(FileObject* self)
+    {
+        std::lock_guard pg(g_poolLock);
+        size_t tries = 0;
+        while (g_openPool.size() >= kMaxOpenReadOnly && tries < g_openPool.size())
+        {
+            FileObject* victim = g_openPool.front();
+            g_openPool.erase(g_openPool.begin());
+            if (victim == self) continue;
+            if (!victim->lock.try_lock())
+            {
+                g_openPool.push_back(victim);
+                ++tries;
+                continue;
+            }
+            if (victim->handle && !victim->writable)
+            {
+                victim->position = Tell(victim->handle);
+                std::fclose(victim->handle);
+                victim->handle = nullptr;
+                victim->evicted = true;
+            }
+            victim->lock.unlock();
+        }
+    }
+
+    void RegisterReadOnly(FileObject* f)
+    {
+        if (!f || !f->handle || f->writable || f->isDirectory) return;
+        std::lock_guard pg(g_poolLock);
+        g_openPool.push_back(f);
+    }
+
+    // Must be called with f->lock held.
+    bool EnsureOpen(FileObject* f)
+    {
+        if (!f) return false;
+        if (f->handle) return true;
+        if (!f->evicted || f->writable || f->isDirectory || f->entry) return false;
+        EvictForReadOnly(f);
+        f->handle = Open(f->path, "rb");
+        if (!f->handle) return false;
+        Seek(f->handle, int64_t(f->position));
+        f->evicted = false;
+        RegisterReadOnly(f);
+        return true;
+    }
+
+    FileObject::~FileObject()
+    {
+        RemoveFromPool(this);
+        // Writable is only ever true inside a mounted save package -- the
+        // disc is read-only and a write anywhere else is discarded before it
+        // reaches a handle -- so this is paid on saves and nothing else, and
+        // it puts the bytes on storage before the title is told the handle
+        // has gone. Pointless for one that is about to be deleted.
+        if (handle && writable && !deleteOnClose) kernel::SyncStream(handle);
+        if (handle) std::fclose(handle);
+        if (volume) volume->Release(descriptor);
+        // NT has no delete call of its own: a caller marks the file and the
+        // deletion happens when the last handle goes.
+        if (deleteOnClose)
+        {
+            std::error_code ec;
+            fs::remove_all(path, ec);
+        }
+    }
 
     struct XAnsiString { be16 length; be16 maximumLength; be32 pointer; };
     struct XObjectAttributes { be32 rootDirectory; be32 namePointer; be32 attributes; };
@@ -750,12 +819,14 @@ namespace
             if (!existed) fs::create_directories(resolved.parent_path(), ec);
 
             const char* mode = truncate ? "w+b" : (f->writable ? "r+b" : "rb");
+            if (!f->writable) EvictForReadOnly(f.get());
             f->handle = Open(resolved, mode);
             if (!f->handle)
             {
                 NoteMissing(operation, guestPath, " (host file open failed)");
                 return X_STATUS_OBJECT_NAME_NOT_FOUND;
             }
+            if (!f->writable) RegisterReadOnly(f.get());
             f->size = truncate ? 0 : fs::file_size(resolved, ec);
             if (!truncate && (ec || f->size == 0) && f->handle)
             {
@@ -888,7 +959,7 @@ PPC_FUNC(__imp__NtReadFile)
     uint32_t length = ctx.r9.u32;
     uint32_t offsetPtr = ctx.r10.u32;
 
-    if (!file || (!file->handle && !file->nullDevice && !file->entry) || !buffer)
+    if (!file || (!file->handle && !file->evicted && !file->nullDevice && !file->entry) || !buffer)
     {
         if (iosb) { iosb->status = X_STATUS_INVALID_PARAMETER; iosb->information = 0; }
         if (event) event->Set();
@@ -918,6 +989,13 @@ PPC_FUNC(__imp__NtReadFile)
         // Into a buffer of our own and copied across, not read straight into
         // guest memory: a page the GPU's shadow watches is read-only, and the
         // kernel fails a read into it where a copy faults and carries on.
+        if (!file->entry && !EnsureOpen(file.get()))
+        {
+            if (iosb) { iosb->status = X_STATUS_INVALID_PARAMETER; iosb->information = 0; }
+            if (event) event->Set();
+            ctx.r3.u64 = X_STATUS_INVALID_PARAMETER;
+            return;
+        }
         thread_local std::vector<uint8_t> bounce;
         if (bounce.size() < length) bounce.resize(length);
         size_t got;
@@ -1053,7 +1131,7 @@ PPC_FUNC(__imp__NtQueryInformationFile)
     else if (infoClass == FilePositionInformation && buffer)
     {
         std::lock_guard g(file->lock);
-        *GuestPtr<be64>(buffer) = file->entry ? file->position : file->handle ? Tell(file->handle) : 0ull;
+        *GuestPtr<be64>(buffer) = (file->entry || file->evicted) ? file->position : file->handle ? Tell(file->handle) : 0ull;
     }
     else if (infoClass == FileNetworkOpenInformation && buffer)
     {
@@ -1146,7 +1224,7 @@ PPC_FUNC(__imp__NtSetInformationFile)
     if (file && buffer)
     {
         std::lock_guard g(file->lock);
-        if (infoClass == FilePositionInformation && file->entry)
+        if (infoClass == FilePositionInformation && (file->entry || file->evicted))
         {
             file->position = uint64_t(*GuestPtr<be64>(buffer));
         }

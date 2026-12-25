@@ -10,6 +10,9 @@
 #include "install/install.h"
 #include "ps4_kit.h"
 #include "stutters.h"
+#ifdef MW2_WAIT_REPORT
+#include "kernel/kernel.h"
+#endif
 #ifdef BULLY_PS4_RENDER
 #include "gpu/vulkan/renderer.h"
 #include "gpu/internal.h"
@@ -64,6 +67,10 @@ namespace
     {
         const uint64_t start = sceKernelGetProcessTime();
         uint64_t nextTrace = 5000000;
+#ifdef MW2_WAIT_REPORT
+        // A stall is no file opened for ten seconds: then the blocked waits are logged.
+        uint64_t lastOpens = 0, openSeenAt = 0, nextWaitReport = 0;
+#endif
 #ifdef BULLY_PS4_RENDER
         // Statistical occupancy, not exact durations: no per-draw clocks or
         // logging on the renderer hot path. Each window has about 50 samples.
@@ -86,6 +93,20 @@ namespace
             }
 #endif
             const uint64_t elapsed = sceKernelGetProcessTime() - start;
+#ifdef MW2_WAIT_REPORT
+            const uint64_t opens = bootprogress::opens.load(std::memory_order_relaxed);
+            if (opens != lastOpens)
+            {
+                lastOpens = opens;
+                openSeenAt = elapsed;
+            }
+            else if (elapsed - openSeenAt >= 10000000 && elapsed >= nextWaitReport)
+            {
+                nextWaitReport = elapsed + 10000000;
+                ps4_boot_trace(PS4_GAME_LABEL " stall: no file opened for 10 seconds; blocked waits follow");
+                kernel::ReportWaits();
+            }
+#endif
             if (elapsed >= nextTrace)
             {
                 char trace[96];

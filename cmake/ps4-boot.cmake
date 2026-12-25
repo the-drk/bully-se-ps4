@@ -51,6 +51,12 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # BULLY_TITLE=1 selects Bully SE paths, Title ID 5454081A, Gamebryo defaults,
 # and disables all MW3/WaW guest-address hooks.
 add_compile_definitions(BULLY_TITLE=1 MW3_TITLE=1 MW2_DIAGNOSTICS=0 MW2_TRACE_INDIRECT=1)
+# Stall report: when no file opens for ten seconds, log each blocked guest wait
+# (kernel::ReportWaits). Costs a little per wait; set OFF to build without it.
+option(BULLY_PS4_WAIT_REPORT "Log blocked guest waits when the boot stalls" ON)
+if(BULLY_PS4_WAIT_REPORT)
+    add_compile_definitions(MW2_WAIT_REPORT=1)
+endif()
 add_compile_options(-march=btver2 -fwrapv -fno-omit-frame-pointer)
 
 file(GLOB ppc_sources CONFIGURE_DEPENDS "${BULLY_PPC_DIR}/ppc_recomp.*.cpp")

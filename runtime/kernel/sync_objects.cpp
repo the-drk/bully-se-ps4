@@ -17,9 +17,17 @@
 
 using namespace kernel;
 
+// The wait records feed the stall report (ReportWaits). They are kept in a
+// build with MW2_WAIT_REPORT even when the rest of the diagnostics are off.
+#if MW2_DIAGNOSTICS || defined(MW2_WAIT_REPORT)
+#   define MW2_WAIT_RECORDS 1
+#else
+#   define MW2_WAIT_RECORDS 0
+#endif
+
 namespace
 {
-#if MW2_DIAGNOSTICS
+#if MW2_WAIT_RECORDS
     // A backtrace of a stalled thread ends in pthread_cond_wait and stops being
     // informative exactly where the question starts -- which handle, and who else
     // touches it. This records that, so the watchdog can name it.
@@ -247,7 +255,7 @@ PPC_FUNC(__imp__NtWaitForSingleObjectEx)
 // handler are the callers.
 void kernel::ReportWaits()
 {
-#if MW2_DIAGNOSTICS
+#if MW2_WAIT_RECORDS
     std::lock_guard g(g_waitLock);
     bool any = false;
     for (const WaitRecord* w : g_waitRecords)

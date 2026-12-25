@@ -62,6 +62,31 @@ if(BUILD_TESTING)
         add_test(NAME texture-volume-test COMMAND texture-volume-test)
     endif()
 
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        add_executable(dir-cache-test tests/ps4/dir_cache_test.cpp)
+        target_include_directories(dir-cache-test PRIVATE "${CMAKE_SOURCE_DIR}/runtime")
+        add_test(NAME dir-cache-test COMMAND dir-cache-test)
+
+        # The guest hooks, against a stand-in for the generated recompiler header.
+        add_executable(bully-hooks-test tests/ps4/bully_hooks_test.cpp runtime/bully_hooks.cpp)
+        target_include_directories(bully-hooks-test PRIVATE
+            "${CMAKE_SOURCE_DIR}/tests/ps4/fake-recomp"
+            "${CMAKE_SOURCE_DIR}/tests/ps4/fake-bully"
+            "${CMAKE_SOURCE_DIR}/runtime")
+        target_compile_definitions(bully-hooks-test PRIVATE
+            BULLY_TITLE=1 BULLY_USE_GUEST_HOOKS=1 MW2_NO_LOGGING=1)
+        add_test(NAME bully-hooks-test COMMAND bully-hooks-test)
+
+        # Compile only: a type error in the file layer fails here, not in a
+        # private game build.
+        add_library(bully-files-compile-check OBJECT runtime/kernel/files.cpp)
+        target_include_directories(bully-files-compile-check PRIVATE
+            "${CMAKE_SOURCE_DIR}/tests/ps4/fake-recomp"
+            "${CMAKE_SOURCE_DIR}/tests/ps4/fake-bully"
+            "${CMAKE_SOURCE_DIR}/runtime")
+        target_compile_definitions(bully-files-compile-check PRIVATE BULLY_TITLE=1 MW3_TITLE=1)
+    endif()
+
     add_test(NAME bully-tools-test
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/test_bully_tools.py")
 endif()

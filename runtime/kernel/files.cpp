@@ -715,6 +715,12 @@ namespace
                 return X_STATUS_OBJECT_NAME_NOT_FOUND;
             }
             f->size = truncate ? 0 : fs::file_size(resolved, ec);
+            if (!truncate && (ec || f->size == 0) && f->handle)
+            {
+                struct stat st{};
+                if (fstat(fileno(f->handle), &st) == 0 && st.st_size > 0)
+                    f->size = uint64_t(st.st_size);
+            }
 #ifdef LANGUAGE_CHATTER_PACK
             attachEnglishChatter(*f);
 #endif
@@ -728,8 +734,8 @@ namespace
             LOGK("open %s -> %s (%s)", guestPath.c_str(), resolved.string().c_str(),
                  f->writable ? "writable" : "read-only");
         else if (s_openLogCount.fetch_add(1, std::memory_order_relaxed) < 64)
-            LOGI("open ok: %s -> %s (%s)", guestPath.c_str(), resolved.string().c_str(),
-                 f->writable ? "writable" : "read-only");
+            LOGI("open ok: %s -> %s (%s, size=%llu)", guestPath.c_str(), resolved.string().c_str(),
+                 f->writable ? "writable" : "read-only", static_cast<unsigned long long>(f->size));
         return X_STATUS_SUCCESS;
     }
 }

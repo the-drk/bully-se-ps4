@@ -221,40 +221,43 @@ namespace
                 { current = e.path(); return true; }
             }
 #else
-            auto eqInsensitive = [](const std::string& a, const char* b) {
-                const size_t n = std::strlen(b);
-                if (a.size() != n) return false;
-                for (size_t i = 0; i < n; ++i)
-                    if (std::tolower(uint8_t(a[i])) != std::tolower(uint8_t(b[i]))) return false;
-                return true;
+            static std::mutex s_dirCacheLock;
+            static std::map<std::string, std::map<std::string, std::string>> s_dirCache;
+            auto toLower = [](std::string s) {
+                for (char& c : s) c = char(std::tolower(uint8_t(c)));
+                return s;
             };
-            const bool wantLog = eqInsensitive(name, "CARNIVAL.sea") || eqInsensitive(name, "FREAK.sea");
-            DIR* dir = opendir(current.c_str());
-            if (!dir)
+            const std::string dirKey = current.string();
+            const std::string wantKey = toLower(name);
+            std::string foundName;
             {
-                if (wantLog)
-                    LOGW("ResolveInsensitive: opendir(%s) failed for %s (errno=%d)", current.c_str(), name.c_str(), errno);
-                return false;
-            }
-            bool matched = false;
-            uint32_t scanned = 0;
-            while (struct dirent* ent = readdir(dir))
-            {
-                ++scanned;
-                const std::string have(ent->d_name);
-                if (have.size() != name.size()) continue;
-                if (std::equal(have.begin(), have.end(), name.begin(),
-                               [](char a, char b){ return std::tolower(uint8_t(a)) == std::tolower(uint8_t(b)); }))
+                std::lock_guard g(s_dirCacheLock);
+                auto it = s_dirCache.find(dirKey);
+                if (it == s_dirCache.end())
                 {
-                    current = current / have;
-                    matched = true;
-                    break;
+                    DIR* dir = opendir(dirKey.c_str());
+                    if (!dir)
+                    {
+                        LOGW("ResolveInsensitive: opendir(%s) failed for %s (errno=%d)", dirKey.c_str(), name.c_str(), errno);
+                        return false;
+                    }
+                    std::map<std::string, std::string> entries;
+                    while (struct dirent* ent = readdir(dir))
+                    {
+                        const std::string have(ent->d_name);
+                        entries.emplace(toLower(have), have);
+                    }
+                    closedir(dir);
+                    it = s_dirCache.emplace(dirKey, std::move(entries)).first;
                 }
+                if (auto fit = it->second.find(wantKey); fit != it->second.end())
+                    foundName = fit->second;
             }
-            closedir(dir);
-            if (matched) return true;
-            if (wantLog)
-                LOGW("ResolveInsensitive: no match for %s in %s (scanned=%u)", name.c_str(), current.c_str(), scanned);
+            if (!foundName.empty())
+            {
+                current = current / foundName;
+                return true;
+            }
 #endif
             return false;
         };

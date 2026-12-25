@@ -72,6 +72,23 @@ BULLY_TRACE_INIT("b7", 824B3DE8)
 #undef BULLY_TRACE_INIT
 
 PPC_FUNC_IMPL(__imp__sub_821904F8);
+PPC_FUNC_IMPL(__imp__sub_82190498);
+PPC_FUNC_IMPL(__imp__sub_821BCF20);
+
+PPC_FUNC(sub_821BCF20)
+{
+    __imp__sub_821BCF20(ctx, base);
+    static std::atomic<uint32_t> s_cnt{0};
+    if (s_cnt.fetch_add(1, std::memory_order_relaxed) < 8)
+        LOGI("ftell 821BCF20: ret=%u (0x%08X)", ctx.r3.u32, ctx.r3.u32);
+}
+
+PPC_FUNC(sub_82190498)
+{
+    LOGI("shalloc 82190498 enter: r3=%08X size=%u", ctx.r3.u32, ctx.r4.u32);
+    __imp__sub_82190498(ctx, base);
+    LOGI("shalloc 82190498 exit:  ret=%u", ctx.r3.u32);
+}
 
 PPC_FUNC(sub_821904F8)
 {

@@ -5,11 +5,13 @@
 // never reference missing generated sub_XXXXXXXX symbols.
 #include "title.h"
 #include "guest.h"
+#include "kernel/kernel.h"
 #include "log.h"
 
 #include <atomic>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 
 namespace bully
 {
@@ -75,6 +77,26 @@ PPC_FUNC_IMPL(__imp__sub_821904F8);
 PPC_FUNC_IMPL(__imp__sub_82190498);
 PPC_FUNC_IMPL(__imp__sub_821BCF20);
 PPC_FUNC_IMPL(__imp__sub_825B6668);
+PPC_FUNC_IMPL(__imp__sub_823BEEC0);
+
+PPC_FUNC(sub_823BEEC0)
+{
+    const uint32_t req = ctx.r3.u32;
+    const uint32_t caller = uint32_t(ctx.lr);
+    __imp__sub_823BEEC0(ctx, base);
+    if (ctx.r3.u32 == 0 && req != 0)
+    {
+        const uint32_t fb = kernel::AllocateGuest(req, 16);
+        if (fb)
+        {
+            std::memset(base + fb, 0, req);
+            ctx.r3.u64 = fb;
+        }
+        static std::atomic<uint32_t> s_fbCnt{0};
+        if (s_fbCnt.fetch_add(1, std::memory_order_relaxed) < 16)
+            LOGW("malloc fallback 823BEEC0: lr=%08X size=%u -> %08X", caller, req, fb);
+    }
+}
 
 PPC_FUNC(sub_825B6668)
 {

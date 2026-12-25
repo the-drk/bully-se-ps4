@@ -44,27 +44,31 @@ namespace bully
 #include <thread>
 
 PPC_FUNC_IMPL(__imp__sub_828D8DB8);
-PPC_FUNC_IMPL(__imp__sub_821CE948);
-PPC_FUNC_IMPL(__imp__sub_821C0D20);
-PPC_FUNC_IMPL(__imp__sub_821CDC30);
 PPC_FUNC_IMPL(__imp__sub_821CE9B8);
 PPC_FUNC_IMPL(__imp__sub_82192740);
+PPC_FUNC_IMPL(__imp__sub_823105D0);
+PPC_FUNC_IMPL(__imp__sub_823BD6A0);
+PPC_FUNC_IMPL(__imp__sub_822BB940);
+PPC_FUNC_IMPL(__imp__sub_8248FAF0);
+PPC_FUNC_IMPL(__imp__sub_824B3DE8);
 
-#define BULLY_TRACE_INIT(addr)                                      \
-    PPC_FUNC(sub_##addr)                                            \
-    {                                                               \
-        static std::atomic<uint32_t> s_cnt{0};                      \
-        const uint32_t c = ++s_cnt;                                 \
-        if (c <= 3) LOGI("init enter " #addr " (#%u, lr=%08X)", c, uint32_t(ctx.lr)); \
-        __imp__sub_##addr(ctx, base);                               \
-        if (c <= 3) LOGI("init exit  " #addr " (#%u)", c);          \
+#define BULLY_TRACE_INIT(tag, addr)                                         \
+    PPC_FUNC(sub_##addr)                                                    \
+    {                                                                       \
+        static std::atomic<uint32_t> s_cnt{0};                              \
+        const uint32_t c = ++s_cnt;                                         \
+        if (c <= 2) LOGI(tag " enter " #addr " (#%u, lr=%08X)", c, uint32_t(ctx.lr)); \
+        __imp__sub_##addr(ctx, base);                                       \
+        if (c <= 2) LOGI(tag " exit  " #addr " (#%u)", c);                  \
     }
 
-BULLY_TRACE_INIT(821CE948)
-BULLY_TRACE_INIT(821C0D20)
-BULLY_TRACE_INIT(821CDC30)
-BULLY_TRACE_INIT(821CE9B8)
-BULLY_TRACE_INIT(82192740)
+BULLY_TRACE_INIT("b1", 821CE9B8)
+BULLY_TRACE_INIT("b2", 82192740)
+BULLY_TRACE_INIT("b3", 823105D0)
+BULLY_TRACE_INIT("b4", 823BD6A0)
+BULLY_TRACE_INIT("b5", 822BB940)
+BULLY_TRACE_INIT("b6", 8248FAF0)
+BULLY_TRACE_INIT("b7", 824B3DE8)
 #undef BULLY_TRACE_INIT
 
 PPC_FUNC(sub_828D8DB8)

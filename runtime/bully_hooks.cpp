@@ -43,7 +43,29 @@ namespace bully
 #include <ppc_recomp_shared.h>
 #include <thread>
 
-extern "C" PPC_FUNC_IMPL(__imp__sub_828D8DB8);
+PPC_FUNC_IMPL(__imp__sub_828D8DB8);
+PPC_FUNC_IMPL(__imp__sub_821CE948);
+PPC_FUNC_IMPL(__imp__sub_821C0D20);
+PPC_FUNC_IMPL(__imp__sub_821CDC30);
+PPC_FUNC_IMPL(__imp__sub_821CE9B8);
+PPC_FUNC_IMPL(__imp__sub_82192740);
+
+#define BULLY_TRACE_INIT(addr)                                      \
+    PPC_FUNC(sub_##addr)                                            \
+    {                                                               \
+        static std::atomic<uint32_t> s_cnt{0};                      \
+        const uint32_t c = ++s_cnt;                                 \
+        if (c <= 3) LOGI("init enter " #addr " (#%u, lr=%08X)", c, uint32_t(ctx.lr)); \
+        __imp__sub_##addr(ctx, base);                               \
+        if (c <= 3) LOGI("init exit  " #addr " (#%u)", c);          \
+    }
+
+BULLY_TRACE_INIT(821CE948)
+BULLY_TRACE_INIT(821C0D20)
+BULLY_TRACE_INIT(821CDC30)
+BULLY_TRACE_INIT(821CE9B8)
+BULLY_TRACE_INIT(82192740)
+#undef BULLY_TRACE_INIT
 
 PPC_FUNC(sub_828D8DB8)
 {

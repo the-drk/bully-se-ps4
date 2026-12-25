@@ -993,7 +993,6 @@ PPC_FUNC(__imp__NtReadFile)
         {
             if (iosb) { iosb->status = X_STATUS_INVALID_PARAMETER; iosb->information = 0; }
             if (event) event->Set();
-            ctx.r3.u64 = X_STATUS_INVALID_PARAMETER;
             return;
         }
         thread_local std::vector<uint8_t> bounce;

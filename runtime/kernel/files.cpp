@@ -1021,7 +1021,11 @@ PPC_FUNC(__imp__NtQueryInformationFile)
         static const uint32_t rejectClass = []() -> uint32_t {
             if (const char* v = std::getenv("BULLY_REJECT_FILE_INFO_CLASS"))
                 return uint32_t(std::strtoul(v, nullptr, 0));
+#if defined(BULLY_TITLE)
+            return 27u;
+#else
             return 0u;
+#endif
         }();
         if (rejectClass && infoClass == rejectClass)
         {

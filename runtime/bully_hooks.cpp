@@ -88,6 +88,7 @@ namespace
     struct StreamRead { uint32_t n, sector, count, buf, lr; };
     StreamRead g_reads[16];
     std::atomic<uint32_t> g_readCount{0};
+    thread_local uint32_t t_streamId = 0; // the id 822DB888 is converting
 }
 
 PPC_FUNC(sub_824920E0)
@@ -108,7 +109,7 @@ PPC_FUNC(sub_824920E0)
                 const uint32_t w1 = *reinterpret_cast<const be32*>(base + data + 4);
                 const uint32_t w2 = *reinterpret_cast<const be32*>(base + data + 8);
                 const uint32_t w3 = *reinterpret_cast<const be32*>(base + data + 12);
-                bully::Trace("loader 824920E0 refused: slot=%u lr=%08X data=%08X", slot, uint32_t(ctx.lr), data);
+                bully::Trace("loader 824920E0 refused: slot=%u id=%u lr=%08X data=%08X", slot, t_streamId, uint32_t(ctx.lr), data);
                 const uint32_t total = g_readCount.load(std::memory_order_relaxed);
                 for (uint32_t i = total > 16 ? total - 16 : 0; i < total; ++i)
                 {
@@ -189,7 +190,10 @@ PPC_FUNC(sub_822DB888)
         return;
     }
     ++t_depth;
+    const uint32_t outerId = t_streamId;
+    t_streamId = ctx.r4.u32;
     __imp__sub_822DB888(ctx, base);
+    t_streamId = outerId;
     --t_depth;
 }
 
@@ -283,6 +287,15 @@ PPC_FUNC(sub_8258F5B8)
         DumpGuestWords(base, "code CdStreamRead", 0x8258F5B8u, 0x200u);
         DumpGuestWords(base, "code CdStreamSync", 0x8258EF60u, 0x140u);
         DumpGuestWords(base, "code CdStreamThread", 0x8258F028u, 0x240u);
+        // The loader that was handed a script, what calls it, and the chain
+        // that faulted afterwards (named from funcmap.txt).
+        static constexpr struct { uint32_t at, size; } kCode[] = {
+            { 0x824920E0u, 0x100u }, { 0x822DB888u, 0x400u }, { 0x822DE500u, 0x3A0u },
+            { 0x823C4F88u, 0xE0u },  { 0x826B7E38u, 0xE0u },  { 0x826BABD8u, 0x5A0u },
+            { 0x826A2020u, 0x460u }, { 0x82696698u, 0x80u },  { 0x826B96D0u, 0x100u },
+            { 0x8284E700u, 0xA0u },
+        };
+        for (const auto& c : kCode) DumpGuestWords(base, "code loader", c.at, c.size);
     }
     if (n < 4) DumpGuestWords(base, "CdStream globals", 0x830FB540u, 0x60u);
 

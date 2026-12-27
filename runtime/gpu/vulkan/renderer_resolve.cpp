@@ -92,8 +92,8 @@ namespace vk::renderer::detail
         // But the first resolve of a frame into this copy (`exact`) sizes it to
         // the surface exactly. The fetch normalises its coordinates over the
         // image, so an image wider than the surface stretches what it holds.
-        const bool fits = exact ? into.width == width && into.height == height
-                                : into.width >= width && into.height >= height;
+        const bool fits = (exact && !depth) ? into.width == width && into.height == height
+                                            : into.width >= width && into.height >= height;
         const bool same = into.image && into.format == format && into.depth == depth && into.scale == scale &&
                           (into.attachmentView || !attachment);
         if (same && fits) return true;

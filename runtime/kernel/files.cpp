@@ -1042,17 +1042,8 @@ PPC_FUNC(__imp__NtReadFile)
 
     // The outcome lands in the status block when the APC runs. Bit 0 of the
     // routine is NT's APC-mode flag.
-#if defined(BULLY_TITLE)
-    static std::atomic<uint32_t> s_asyncLogs{0};
-    if (s_asyncLogs.fetch_add(1, std::memory_order_relaxed) < 8)
-        LOGI("async read: %s len=%u off=%lld buf=%08X apc=%08X",
-             file->path.filename().string().c_str(), length, (long long)offset, buffer, apcRoutine);
-    transfer();
-    kernel::QueueUserApc(apcRoutine, ctx.r6.u32, ctx.r7.u32, [] {});
-#else
     if (iosb) { iosb->status = X_STATUS_PENDING; iosb->information = 0; }
     kernel::QueueUserApc(apcRoutine, ctx.r6.u32, ctx.r7.u32, std::move(transfer));
-#endif
     ctx.r3.u64 = X_STATUS_PENDING;
 }
 

@@ -945,6 +945,15 @@ PPC_FUNC(__imp__NtReadFile)
 
     if (!file || (!file->handle && !file->evicted && !file->nullDevice && !file->entry) || !buffer)
     {
+        if (buffer == 0x89EA1700u)
+        {
+            static std::atomic<uint32_t> s_badRead{0};
+            if (s_badRead.fetch_add(1, std::memory_order_relaxed) < 8)
+                LOGW("ntread 89EA1700 EARLY EXIT: h=%08X file=%d hdl=%d ev=%d null=%d entry=%d len=%u",
+                     ctx.r3.u32, file ? 1 : 0, (file && file->handle) ? 1 : 0,
+                     (file && file->evicted) ? 1 : 0, (file && file->nullDevice) ? 1 : 0,
+                     (file && file->entry) ? 1 : 0, length);
+        }
         if (iosb) { iosb->status = X_STATUS_INVALID_PARAMETER; iosb->information = 0; }
         if (event) event->Set();
         ctx.r3.u64 = X_STATUS_INVALID_PARAMETER;

@@ -197,6 +197,31 @@ PPC_FUNC(sub_82191478)
              uint32_t(ctx.lr), dst, src);
 }
 
+PPC_FUNC_IMPL(__imp__sub_823D0D88);
+
+PPC_FUNC(sub_823D0D88)
+{
+    const uint32_t data = ctx.r4.u32;
+    if (data >= 0x80000000u && data < 0xC0000000u)
+    {
+        const uint32_t end = *reinterpret_cast<const be32*>(base + data + 0);
+        const uint32_t start = *reinterpret_cast<const be32*>(base + data + 4);
+        const uint32_t len = end - start;
+        if (end >= start && len <= 0x04000000u)
+        {
+            __imp__sub_823D0D88(ctx, base);
+            return;
+        }
+        static std::atomic<uint32_t> s_badCopy{0};
+        if (s_badCopy.fetch_add(1, std::memory_order_relaxed) < 8)
+            LOGW("bad stream 823D0D88: lr=%08X data=%08X end=%08X start=%08X len=%08X",
+                 uint32_t(ctx.lr), data, end, start, len);
+        ctx.r3.u64 = 0;
+        return;
+    }
+    ctx.r3.u64 = 0;
+}
+
 PPC_FUNC_IMPL(__imp__sub_8258F5B8);
 
 namespace

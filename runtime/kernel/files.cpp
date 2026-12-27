@@ -830,7 +830,6 @@ namespace
 #if defined(BULLY_TITLE)
         if (f->path.filename() == "World.img")
         {
-            bully::WorldHandle().store(handleOut, std::memory_order_relaxed);
             bully::Trace("world open: h=%08X size=%llu", handleOut, static_cast<unsigned long long>(f->size));
         }
 #endif
@@ -1417,8 +1416,13 @@ PPC_FUNC(__imp__NtQueryVolumeInformationFile)
         constexpr uint32_t kSectorsPerUnit = 8;
         constexpr uint32_t kBytesPerSector = 512;
         constexpr uint64_t kUnitBytes = uint64_t(kSectorsPerUnit) * kBytesPerSector;
+#if defined(BULLY_TITLE) // as in XamContentGetDeviceData: fits 32 bits
+        constexpr uint64_t kTotalUnits = (1024ull * 1024 * 1024) / kUnitBytes;
+        constexpr uint64_t kFreeUnits  = ( 512ull * 1024 * 1024) / kUnitBytes;
+#else
         constexpr uint64_t kTotalUnits = (16ull * 1024 * 1024 * 1024) / kUnitBytes;
         constexpr uint64_t kFreeUnits  = ( 8ull * 1024 * 1024 * 1024) / kUnitBytes;
+#endif
 
         if (infoClass == 3 && length >= 24) // FileFsSizeInformation
         {

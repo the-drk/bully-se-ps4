@@ -44,6 +44,7 @@ namespace bully
 
 #if defined(BULLY_TITLE) && (defined(BULLY_USE_GUEST_HOOKS) || defined(BULLY_PS4_RENDER))
 #include <ppc_recomp_shared.h>
+#include <chrono>
 #include <thread>
 
 PPC_FUNC_IMPL(__imp__sub_828D8DB8);
@@ -261,19 +262,45 @@ PPC_FUNC(sub_8258F5B8)
     }
     if (n < 4) DumpGuestWords(base, "CdStream globals", 0x830FB540u, 0x60u);
 
-    const uint32_t worldHdl = bully::WorldHandle().load(std::memory_order_relaxed);
-    const uint32_t curHdl = *reinterpret_cast<const be32*>(base + 0x830FB550u);
-    if (worldHdl != 0 && curHdl != worldHdl)
-    {
-        *reinterpret_cast<be32*>(base + 0x830FB550u) = worldHdl;
-        bully::Trace("cdread fix hdl: %08X -> %08X", curHdl, worldHdl);
-    }
-
     __imp__sub_8258F5B8(ctx, base);
 
     if (n < 32 || (n % 10000u) == 0)
         bully::Trace("cdread #%u: lr=%08X ch=%u buf=%08X sec=%u cnt=%u ret=%u",
              n, lr, ch, buf, sector, count, ctx.r3.u32);
+}
+
+PPC_FUNC_IMPL(__imp__sub_8258EF60);
+
+// CdStreamSync(channel). The guest's version reads the sector count, then sets
+// "I am waiting" and sleeps on the channel's semaphore. The streaming thread
+// clears the count and only then looks at that flag, so a read finishing in
+// between wakes nobody, and the main thread sleeps for good. Watch the count
+// instead, and leave the flag clear so the semaphore is never used.
+PPC_FUNC(sub_8258EF60)
+{
+    if (base[0x830FB54Cu] == 0) // streaming without its thread: nothing to race
+    {
+        __imp__sub_8258EF60(ctx, base);
+        return;
+    }
+    const uint32_t channel = *reinterpret_cast<const be32*>(base + 0x830FB544u) + ctx.r3.u32 * 0x38u;
+    const uint32_t* count = reinterpret_cast<const uint32_t*>(base + channel + 4u);
+    const auto start = std::chrono::steady_clock::now();
+    bool reported = false;
+    // Zero reads the same in either byte order.
+    while (__atomic_load_n(count, __ATOMIC_ACQUIRE) != 0)
+    {
+        std::this_thread::sleep_for(std::chrono::microseconds(100));
+        if (!reported && std::chrono::steady_clock::now() - start > std::chrono::seconds(5))
+        {
+            reported = true;
+            bully::Trace("cdsync stuck: ch=%u lr=%08X", ctx.r3.u32, uint32_t(ctx.lr));
+            DumpGuestWords(base, "CdStream channel", channel, 0x40u);
+            DumpGuestWords(base, "CdStream globals", 0x830FB540u, 0x60u);
+        }
+    }
+    *reinterpret_cast<be32*>(base + channel + 0x18u) = 0u;
+    ctx.r3.u64 = uint32_t(*reinterpret_cast<const be32*>(base + channel + 0x10u));
 }
 
 PPC_FUNC(sub_825B6668)

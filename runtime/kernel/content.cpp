@@ -766,8 +766,16 @@ PPC_FUNC(__imp__XamContentGetDeviceData)
 
     if (auto* data = GuestPtr<be32>(ctx.r4.u32))
     {
+#if defined(BULLY_TITLE)
+        // Both sizes fit a signed 32-bit number: the low word of 8 GiB is zero,
+        // which reads as a full drive to code that keeps only that.
+        constexpr uint64_t kTotal = 1024ull * 1024 * 1024;
+        constexpr uint64_t kFree  =  512ull * 1024 * 1024;
+        LOGK("content: device data asked for: %llu MB free", static_cast<unsigned long long>(kFree >> 20));
+#else
         constexpr uint64_t kTotal = 16ull * 1024 * 1024 * 1024;
         constexpr uint64_t kFree  =  8ull * 1024 * 1024 * 1024;
+#endif
         std::memset(data, 0, 80);
         data[0] = kSaveDeviceId;
         data[1] = 1;                                   // XCONTENTDEVICETYPE_HDD

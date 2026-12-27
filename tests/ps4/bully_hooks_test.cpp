@@ -2,7 +2,9 @@
 // original function, and which the hook turns away.
 #include "guest.h"
 #include <ppc_recomp_shared.h>
+#include <chrono>
 #include <cstdio>
+#include <thread>
 #include <vector>
 
 namespace
@@ -20,7 +22,7 @@ STUB(828D8DB8) STUB(821CE9B8) STUB(82192740) STUB(823105D0) STUB(823BD6A0)
 STUB(822BB940) STUB(8248FAF0) STUB(824B3DE8) STUB(821904F8) STUB(82190498) STUB(821BCF20)
 STUB(822DB888)
 STUB(8258F5B8)
-STUB(8258EF60)
+PPC_FUNC_IMPL(__imp__sub_8258EF60) { (void)base; ctx.r3.u64 = 99; }
 STUB(823D0D88)
 PPC_FUNC_IMPL(__imp__sub_824920E0) { (void)base; ++g_streamCalls; ctx.r3.u64 = 1; }
 PPC_FUNC_IMPL(__imp__sub_825B6668) { (void)base; ++g_dispatchCalls; ctx.r3.u64 = 0; }
@@ -33,6 +35,7 @@ PPC_FUNC(sub_825B6668);
 PPC_FUNC(sub_82692058);
 PPC_FUNC(sub_82197938);
 PPC_FUNC(sub_82191478);
+PPC_FUNC(sub_8258EF60);
 
 static void KnownFunction(PPCContext&, uint8_t*) {}
 PPCFunc* FakeLookup(uint32_t address) { return address == 0x82100000u ? KnownFunction : nullptr; }
@@ -93,6 +96,31 @@ int main()
     put32(0x500, 0x80000600u);
     sub_82191478(ctx, base);
     Check(g_strCalls == 1, "a valid string pointer in 82191478 reaches the original");
+
+    // CdStreamSync: the streaming globals sit far above the rest.
+    std::vector<uint8_t> stream_mem(0x30FB600);
+    uint8_t* sbase = reinterpret_cast<uint8_t*>(reinterpret_cast<uintptr_t>(stream_mem.data()) - 0x80000000u);
+    auto sword = [&](uint32_t at) { return reinterpret_cast<be32*>(sbase + at); };
+    constexpr uint32_t kChannel = 0x80000100u + 0x38u; // channel 1
+    ctx.r3.u64 = 1;
+    sub_8258EF60(ctx, sbase);
+    Check(ctx.r3.u32 == 99, "a synchronous stream keeps the guest's sync");
+
+    sbase[0x830FB54Cu] = 1;
+    *sword(0x830FB544u) = 0x80000100u;
+    *sword(kChannel + 4) = 4;
+    *sword(kChannel + 0x18) = 1;
+    std::thread reader([&] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        *sword(kChannel + 0x10) = 0xFE;
+        __atomic_store_n(reinterpret_cast<uint32_t*>(sbase + kChannel + 4), 0u, __ATOMIC_RELEASE);
+    });
+    ctx.r3.u64 = 1;
+    sub_8258EF60(ctx, sbase);
+    reader.join();
+    Check(ctx.r3.u32 == 0xFE, "sync returns the status once the count clears");
+    Check(uint32_t(*sword(kChannel + 0x18)) == 0 && uint32_t(*sword(kChannel + 0x1C)) == 0,
+          "sync leaves no waiter behind");
 
     return g_failures != 0;
 }

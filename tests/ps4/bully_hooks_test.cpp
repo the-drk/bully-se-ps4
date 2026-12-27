@@ -19,6 +19,7 @@ namespace
 STUB(828D8DB8) STUB(821CE9B8) STUB(82192740) STUB(823105D0) STUB(823BD6A0)
 STUB(822BB940) STUB(8248FAF0) STUB(824B3DE8) STUB(821904F8) STUB(82190498) STUB(821BCF20)
 STUB(822DB888)
+STUB(8258F5B8)
 PPC_FUNC_IMPL(__imp__sub_824920E0) { (void)base; ++g_streamCalls; ctx.r3.u64 = 1; }
 PPC_FUNC_IMPL(__imp__sub_825B6668) { (void)base; ++g_dispatchCalls; ctx.r3.u64 = 0; }
 PPC_FUNC_IMPL(__imp__sub_82692058) { (void)ctx; (void)base; ++g_updateCalls; }

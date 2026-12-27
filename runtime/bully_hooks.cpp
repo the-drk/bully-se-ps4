@@ -195,6 +195,27 @@ PPC_FUNC(sub_82191478)
              uint32_t(ctx.lr), dst, src);
 }
 
+PPC_FUNC_IMPL(__imp__sub_8258F5B8);
+
+PPC_FUNC(sub_8258F5B8)
+{
+    const uint32_t ch = ctx.r3.u32;
+    const uint32_t buf = ctx.r4.u32;
+    const uint32_t sector = ctx.r5.u32;
+    const uint32_t count = ctx.r6.u32;
+    const uint32_t lr = uint32_t(ctx.lr);
+    __imp__sub_8258F5B8(ctx, base);
+    static std::atomic<uint32_t> s_cdLogs{0};
+    if (s_cdLogs.fetch_add(1, std::memory_order_relaxed) < 8)
+    {
+        const uint32_t w0 = (buf >= 0x80000000u && buf < 0xC0000000u)
+                                ? *reinterpret_cast<const be32*>(base + buf)
+                                : 0;
+        LOGI("cdread 8258F5B8: lr=%08X ch=%u buf=%08X sec=%u cnt=%u ret=%u w0=%08X",
+             lr, ch, buf, sector, count, ctx.r3.u32, w0);
+    }
+}
+
 PPC_FUNC(sub_825B6668)
 {
     const uint32_t table = ctx.r3.u32;

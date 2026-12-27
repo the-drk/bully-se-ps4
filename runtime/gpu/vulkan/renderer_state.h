@@ -1063,7 +1063,9 @@ namespace vk::renderer::detail
 
     inline void Skip(const char* why)
     {
-        g.skipped[why]++;
+        const uint64_t n = ++g.skipped[why];
+        if (n == 1 || n == 16 || n == 256 || n == 4096)
+            LOGW("renderer: skip '%s' (#%llu)", why ? why : "?", (unsigned long long)n);
         if (g.drawRecord && !g.drawRecord->skipped) g.drawRecord->skipped = why;
     }
     // A reason more than one file skips for. A reason's address is its key

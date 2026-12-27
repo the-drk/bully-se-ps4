@@ -9,6 +9,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
@@ -224,7 +225,20 @@ PPC_FUNC(sub_8258F5B8)
         __imp__NtReadFile(ctx, base);
         const uint32_t st = ctx.r3.u32;
         ctx.lr = savedLr;
-        const uint32_t ok = (st == 0u) ? 1u : 0u;
+        uint32_t ok = (st == 0u) ? 1u : 0u;
+        if (!ok && st == 0xC000000Du)
+        {
+            static FILE* s_worldImg = std::fopen("/data/bully-se-ps4/game/Stream/World.img", "rb");
+            if (s_worldImg)
+            {
+                const size_t want = size_t(count) << 11;
+                if (std::fseek(s_worldImg, long(byteOff), SEEK_SET) == 0 &&
+                    std::fread(base + buf, 1, want, s_worldImg) > 0)
+                {
+                    ok = 1u;
+                }
+            }
+        }
         ctx.r3.u64 = ok;
         static std::atomic<uint32_t> s_cdLogs{0};
         if (s_cdLogs.fetch_add(1, std::memory_order_relaxed) < 8)

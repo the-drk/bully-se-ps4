@@ -22,6 +22,7 @@
 #include "../log.h"
 #include "../movie_trace.h"
 #include "../title_pulse.h"
+#include "../bully_trace.h"
 #include "../ps4/boot_progress.h"
 #ifdef MW3_PS4_BOOT
 #include "../ps4/title_gate.h"
@@ -826,6 +827,10 @@ namespace
                                    : FILE_OPENED;
         }
         handleOut = InsertHandle(f);
+#if defined(BULLY_TITLE)
+        if (f->path.filename() == "World.img")
+            bully::Trace("world open: h=%08X size=%llu", handleOut, static_cast<unsigned long long>(f->size));
+#endif
         static std::atomic<uint32_t> s_openLogCount{0};
         if (TraceFiles())
             LOGK("open %s -> %s (%s)", guestPath.c_str(), resolved.string().c_str(),
@@ -945,15 +950,14 @@ PPC_FUNC(__imp__NtReadFile)
 
     if (!file || (!file->handle && !file->evicted && !file->nullDevice && !file->entry) || !buffer)
     {
-        if (buffer == 0x89EA1700u)
-        {
-            static std::atomic<uint32_t> s_badRead{0};
-            if (s_badRead.fetch_add(1, std::memory_order_relaxed) < 8)
-                LOGW("ntread 89EA1700 EARLY EXIT: h=%08X file=%d hdl=%d ev=%d null=%d entry=%d len=%u",
-                     ctx.r3.u32, file ? 1 : 0, (file && file->handle) ? 1 : 0,
-                     (file && file->evicted) ? 1 : 0, (file && file->nullDevice) ? 1 : 0,
-                     (file && file->entry) ? 1 : 0, length);
-        }
+#if defined(BULLY_TITLE)
+        // A title retrying a read that cannot succeed makes millions of these.
+        static std::atomic<uint32_t> s_badRead{0};
+        const uint32_t n = s_badRead.fetch_add(1, std::memory_order_relaxed);
+        if (n < 16 || (n % 100000u) == 0)
+            bully::Trace("read refused #%u: lr=%08X h=%08X file=%d buf=%08X len=%u",
+                 n, uint32_t(ctx.lr), ctx.r3.u32, file ? 1 : 0, buffer, length);
+#endif
         if (iosb) { iosb->status = X_STATUS_INVALID_PARAMETER; iosb->information = 0; }
         if (event) event->Set();
         ctx.r3.u64 = X_STATUS_INVALID_PARAMETER;
@@ -962,6 +966,17 @@ PPC_FUNC(__imp__NtReadFile)
 
     int64_t offset = offsetPtr ? int64_t(uint64_t(*GuestPtr<be64>(offsetPtr))) : -1;
     uint32_t apcRoutine = ctx.r5.u32 & ~3u;
+
+#if defined(BULLY_TITLE)
+    if (file->path.filename() == "World.img")
+    {
+        static std::atomic<uint32_t> s_worldReads{0};
+        const uint32_t n = s_worldReads.fetch_add(1, std::memory_order_relaxed);
+        if (n < 32 || (n % 10000u) == 0)
+            bully::Trace("world read #%u: lr=%08X h=%08X off=%lld len=%u buf=%08X apc=%08X ev=%08X",
+                 n, uint32_t(ctx.lr), ctx.r3.u32, (long long)offset, length, buffer, apcRoutine, ctx.r4.u32);
+    }
+#endif
 
     if (event) event->Reset();
 

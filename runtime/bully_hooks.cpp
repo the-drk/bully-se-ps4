@@ -3,6 +3,7 @@
 // Hook addresses come from coole42-pixel/BullyRecomp and are gated behind
 // BULLY_USE_GUEST_HOOKS so asset-free builds and initial Phase 1/2 bring-up
 // never reference missing generated sub_XXXXXXXX symbols.
+#include "bully_trace.h"
 #include "title.h"
 #include "guest.h"
 #include "log.h"
@@ -197,8 +198,26 @@ PPC_FUNC(sub_82191478)
 }
 
 PPC_FUNC_IMPL(__imp__sub_8258F5B8);
-PPC_FUNC_IMPL(__imp__sub_8258EF60);
 
+namespace
+{
+    // The guest's own instructions, so the streaming routines can be read
+    // without the generated sources. Eight big-endian words a line.
+    void DumpGuestWords(const uint8_t* base, const char* tag, uint32_t address, uint32_t bytes)
+    {
+        for (uint32_t at = address; at < address + bytes; at += 32)
+        {
+            uint32_t w[8];
+            for (uint32_t i = 0; i < 8; ++i)
+                w[i] = *reinterpret_cast<const be32*>(base + at + i * 4);
+            bully::Trace("%s %08X: %08X %08X %08X %08X %08X %08X %08X %08X", tag, at,
+                 w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7]);
+        }
+    }
+}
+
+// CdStreamRead. The game's own routine runs: reading World.img here instead
+// left its streaming thread (8258F028) asleep and its channel state untouched.
 PPC_FUNC(sub_8258F5B8)
 {
     const uint32_t ch = ctx.r3.u32;
@@ -206,61 +225,22 @@ PPC_FUNC(sub_8258F5B8)
     const uint32_t sector = ctx.r5.u32;
     const uint32_t count = ctx.r6.u32;
     const uint32_t lr = uint32_t(ctx.lr);
-    const uint32_t hdl = uint32_t(*reinterpret_cast<const be32*>(base + 0x830FB550u));
-#ifdef BULLY_TITLE
-    if (hdl != 0 && hdl != 0xFFFFFFFFu && buf >= 0x80000000u && buf < 0xC0000000u && count != 0)
+
+    static std::atomic<uint32_t> s_calls{0};
+    const uint32_t n = s_calls.fetch_add(1, std::memory_order_relaxed);
+    if (n == 0)
     {
-        const uint32_t offAddr = ctx.r1.u32 - 32u;
-        const uint64_t byteOff = uint64_t(sector) << 11;
-        *reinterpret_cast<be64*>(base + offAddr) = byteOff;
-        const uint64_t savedLr = ctx.lr;
-        ctx.r3.u64 = hdl;
-        ctx.r4.u64 = 0;
-        ctx.r5.u64 = 0;
-        ctx.r6.u64 = 0;
-        ctx.r7.u64 = 0;
-        ctx.r8.u64 = buf;
-        ctx.r9.u64 = uint64_t(count) << 11;
-        ctx.r10.u64 = offAddr;
-        __imp__NtReadFile(ctx, base);
-        const uint32_t st = ctx.r3.u32;
-        ctx.lr = savedLr;
-        uint32_t ok = (st == 0u) ? 1u : 0u;
-        if (!ok && st == 0xC000000Du)
-        {
-            static FILE* s_worldImg = std::fopen("/data/bully-se-ps4/game/Stream/World.img", "rb");
-            if (s_worldImg)
-            {
-                const size_t want = size_t(count) << 11;
-                if (std::fseek(s_worldImg, long(byteOff), SEEK_SET) == 0 &&
-                    std::fread(base + buf, 1, want, s_worldImg) > 0)
-                {
-                    ok = 1u;
-                }
-            }
-        }
-        ctx.r3.u64 = ok;
-        static std::atomic<uint32_t> s_cdLogs{0};
-        if (s_cdLogs.fetch_add(1, std::memory_order_relaxed) < 8)
-        {
-            const uint32_t w0 = uint32_t(*reinterpret_cast<const be32*>(base + buf));
-            LOGI("cdread direct: lr=%08X hdl=%08X ch=%u buf=%08X sec=%u cnt=%u st=%08X ok=%u w0=%08X",
-                 lr, hdl, ch, buf, sector, count, st, ok, w0);
-        }
-        return;
+        DumpGuestWords(base, "code CdStreamRead", 0x8258F5B8u, 0x200u);
+        DumpGuestWords(base, "code CdStreamSync", 0x8258EF60u, 0x140u);
+        DumpGuestWords(base, "code CdStreamThread", 0x8258F028u, 0x240u);
     }
-#endif
+    if (n < 4) DumpGuestWords(base, "CdStream globals", 0x830FB540u, 0x60u);
+
     __imp__sub_8258F5B8(ctx, base);
-    const uint32_t ret = ctx.r3.u32;
-    static std::atomic<uint32_t> s_cdFallbackLogs{0};
-    if (s_cdFallbackLogs.fetch_add(1, std::memory_order_relaxed) < 8)
-    {
-        const uint32_t w0 = (buf >= 0x80000000u && buf < 0xC0000000u)
-                                ? uint32_t(*reinterpret_cast<const be32*>(base + buf))
-                                : 0u;
-        LOGI("cdread fallback: lr=%08X hdl=%08X ch=%u buf=%08X sec=%u cnt=%u ret=%u w0=%08X",
-             lr, hdl, ch, buf, sector, count, ret, w0);
-    }
+
+    if (n < 32 || (n % 10000u) == 0)
+        bully::Trace("cdread #%u: lr=%08X ch=%u buf=%08X sec=%u cnt=%u ret=%u",
+             n, lr, ch, buf, sector, count, ctx.r3.u32);
 }
 
 PPC_FUNC(sub_825B6668)

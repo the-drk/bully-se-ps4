@@ -198,6 +198,10 @@ PPC_FUNC(sub_82191478)
 PPC_FUNC_IMPL(__imp__sub_8258F5B8);
 PPC_FUNC_IMPL(__imp__sub_8258EF60);
 
+#ifdef BULLY_TITLE
+PPC_FUNC_IMPL(__imp__NtReadFile);
+#endif
+
 PPC_FUNC(sub_8258F5B8)
 {
     const uint32_t ch = ctx.r3.u32;
@@ -205,21 +209,47 @@ PPC_FUNC(sub_8258F5B8)
     const uint32_t sector = ctx.r5.u32;
     const uint32_t count = ctx.r6.u32;
     const uint32_t lr = uint32_t(ctx.lr);
-    const uint8_t savedAsync = base[0x830FB54Cu];
-    base[0x830FB54Cu] = 0;
+    const uint32_t hdl = uint32_t(*reinterpret_cast<const be32*>(base + 0x830FB550u));
+#ifdef BULLY_TITLE
+    if (hdl != 0 && hdl != 0xFFFFFFFFu && buf >= 0x80000000u && buf < 0xC0000000u && count != 0)
+    {
+        const uint32_t offAddr = ctx.r1.u32 - 32u;
+        const uint64_t byteOff = uint64_t(sector) << 11;
+        *reinterpret_cast<be64*>(base + offAddr) = byteOff;
+        const uint64_t savedLr = ctx.lr;
+        ctx.r3.u64 = hdl;
+        ctx.r4.u64 = 0;
+        ctx.r5.u64 = 0;
+        ctx.r6.u64 = 0;
+        ctx.r7.u64 = 0;
+        ctx.r8.u64 = buf;
+        ctx.r9.u64 = uint64_t(count) << 11;
+        ctx.r10.u64 = offAddr;
+        __imp__NtReadFile(ctx, base);
+        const uint32_t st = ctx.r3.u32;
+        ctx.lr = savedLr;
+        const uint32_t ok = (st == 0u) ? 1u : 0u;
+        ctx.r3.u64 = ok;
+        static std::atomic<uint32_t> s_cdLogs{0};
+        if (s_cdLogs.fetch_add(1, std::memory_order_relaxed) < 8)
+        {
+            const uint32_t w0 = uint32_t(*reinterpret_cast<const be32*>(base + buf));
+            LOGI("cdread direct: lr=%08X hdl=%08X ch=%u buf=%08X sec=%u cnt=%u st=%08X ok=%u w0=%08X",
+                 lr, hdl, ch, buf, sector, count, st, ok, w0);
+        }
+        return;
+    }
+#endif
     __imp__sub_8258F5B8(ctx, base);
     const uint32_t ret = ctx.r3.u32;
-    base[0x830FB54Cu] = savedAsync;
-    static std::atomic<uint32_t> s_cdLogs{0};
-    if (s_cdLogs.fetch_add(1, std::memory_order_relaxed) < 8)
+    static std::atomic<uint32_t> s_cdFallbackLogs{0};
+    if (s_cdFallbackLogs.fetch_add(1, std::memory_order_relaxed) < 8)
     {
-        const uint8_t enabled = base[0x830FB54Du];
-        const uint32_t hdl = uint32_t(*reinterpret_cast<const be32*>(base + 0x830FB550u));
         const uint32_t w0 = (buf >= 0x80000000u && buf < 0xC0000000u)
                                 ? uint32_t(*reinterpret_cast<const be32*>(base + buf))
                                 : 0u;
-        LOGI("cdread 8258F5B8: lr=%08X hdl=%08X ch=%u buf=%08X sec=%u cnt=%u ret=%u async=%u en=%u w0=%08X",
-             lr, hdl, ch, buf, sector, count, ret, unsigned(savedAsync), unsigned(enabled), w0);
+        LOGI("cdread fallback: lr=%08X hdl=%08X ch=%u buf=%08X sec=%u cnt=%u ret=%u w0=%08X",
+             lr, hdl, ch, buf, sector, count, ret, w0);
     }
 }
 

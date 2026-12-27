@@ -271,7 +271,7 @@ PPC_FUNC(sub_826C3F80)
                     const uint32_t fn = (vt >= 0x80000000u && vt < 0xC0000000u)
                                             ? uint32_t(*reinterpret_cast<const be32*>(base + vt + 4))
                                             : 0u;
-                    if (fn < 0x82000000u || fn >= 0x83000000u)
+                    if (fn < 0x82000000u || fn >= 0x83160000u || PPC_LOOKUP_FUNC(base, fn) == nullptr)
                     {
                         static std::atomic<uint32_t> s_badFn{0};
                         if (s_badFn.fetch_add(1, std::memory_order_relaxed) < 8)
@@ -301,7 +301,7 @@ PPC_FUNC(sub_822BDF10)
             const uint32_t fn = (vt >= 0x80000000u && vt < 0xC0000000u)
                                     ? uint32_t(*reinterpret_cast<const be32*>(base + vt + 76))
                                     : 0u;
-            if (fn >= 0x82000000u && fn < 0x83000000u)
+            if (fn >= 0x82000000u && fn < 0x83160000u && PPC_LOOKUP_FUNC(base, fn) != nullptr)
             {
                 __imp__sub_822BDF10(ctx, base);
                 return;

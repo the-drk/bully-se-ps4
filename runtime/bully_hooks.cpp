@@ -196,6 +196,7 @@ PPC_FUNC(sub_82191478)
 }
 
 PPC_FUNC_IMPL(__imp__sub_8258F5B8);
+PPC_FUNC_IMPL(__imp__sub_8258EF60);
 
 PPC_FUNC(sub_8258F5B8)
 {
@@ -205,6 +206,15 @@ PPC_FUNC(sub_8258F5B8)
     const uint32_t count = ctx.r6.u32;
     const uint32_t lr = uint32_t(ctx.lr);
     __imp__sub_8258F5B8(ctx, base);
+    const uint32_t ret = ctx.r3.u32;
+    if (ret != 0)
+    {
+        const uint64_t savedLr = ctx.lr;
+        ctx.r3.u64 = ch;
+        __imp__sub_8258EF60(ctx, base);
+        ctx.lr = savedLr;
+        ctx.r3.u64 = ret;
+    }
     static std::atomic<uint32_t> s_cdLogs{0};
     if (s_cdLogs.fetch_add(1, std::memory_order_relaxed) < 8)
     {
@@ -212,7 +222,7 @@ PPC_FUNC(sub_8258F5B8)
                                 ? uint32_t(*reinterpret_cast<const be32*>(base + buf))
                                 : 0u;
         LOGI("cdread 8258F5B8: lr=%08X ch=%u buf=%08X sec=%u cnt=%u ret=%u w0=%08X",
-             lr, ch, buf, sector, count, ctx.r3.u32, w0);
+             lr, ch, buf, sector, count, ret, w0);
     }
 }
 

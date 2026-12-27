@@ -213,9 +213,17 @@ namespace
 #else
         const PPCFuncMapping* mappings = PPCFuncMappings;
 #endif
+#if defined(BULLY_TITLE)
+        // Which host address each guest function landed at, so the addresses
+        // in crash.log can be named without the build's ELF.
+        std::FILE* map = std::fopen("/data/bully-se-ps4/funcmap.txt", "w");
+#endif
         for (const PPCFuncMapping* m = mappings; m->guest != 0 || m->host != nullptr; ++m)
         {
             if (!m->host) continue;
+#if defined(BULLY_TITLE)
+            if (map) std::fprintf(map, "%08zX %zX\n", size_t(m->guest), size_t(reinterpret_cast<uintptr_t>(m->host)));
+#endif
             if (m->guest < PPC_CODE_BASE || m->guest >= PPC_CODE_BASE + PPC_CODE_SIZE)
             {
                 LOGW("function %08zX outside code range, skipped", m->guest);
@@ -225,6 +233,9 @@ namespace
                          (uint64_t(uint32_t(m->guest) - PPC_CODE_BASE) * 2)) = m->host;
             n++;
         }
+#if defined(BULLY_TITLE)
+        if (map) std::fclose(map);
+#endif
         return n;
     }
 }

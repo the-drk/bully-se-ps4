@@ -81,6 +81,15 @@ PPC_FUNC_IMPL(__imp__sub_821BCF20);
 PPC_FUNC_IMPL(__imp__sub_825B6668);
 PPC_FUNC_IMPL(__imp__sub_824920E0);
 
+namespace
+{
+    // The latest disc requests, to say what filled a buffer a loader refuses.
+    // Diagnostic only: a torn entry under contention does no harm.
+    struct StreamRead { uint32_t n, sector, count, buf, lr; };
+    StreamRead g_reads[16];
+    std::atomic<uint32_t> g_readCount{0};
+}
+
 PPC_FUNC(sub_824920E0)
 {
     const uint32_t slot = ctx.r4.u32;
@@ -99,6 +108,19 @@ PPC_FUNC(sub_824920E0)
                 const uint32_t w1 = *reinterpret_cast<const be32*>(base + data + 4);
                 const uint32_t w2 = *reinterpret_cast<const be32*>(base + data + 8);
                 const uint32_t w3 = *reinterpret_cast<const be32*>(base + data + 12);
+                bully::Trace("loader 824920E0 refused: slot=%u lr=%08X data=%08X", slot, uint32_t(ctx.lr), data);
+                const uint32_t total = g_readCount.load(std::memory_order_relaxed);
+                for (uint32_t i = total > 16 ? total - 16 : 0; i < total; ++i)
+                {
+                    const StreamRead& r = g_reads[i % 16];
+                    bully::Trace("  read #%u: sec=%u cnt=%u buf=%08X lr=%08X", r.n, r.sector, r.count, r.buf, r.lr);
+                }
+                for (uint32_t at = 0; at < 0x80u; at += 16)
+                    bully::Trace("  data+%02X: %08X %08X %08X %08X", at,
+                         uint32_t(*reinterpret_cast<const be32*>(base + data + at)),
+                         uint32_t(*reinterpret_cast<const be32*>(base + data + at + 4)),
+                         uint32_t(*reinterpret_cast<const be32*>(base + data + at + 8)),
+                         uint32_t(*reinterpret_cast<const be32*>(base + data + at + 12)));
                 LOGW("bad stream 824920E0: slot=%u count1=%u (%u B) count2=%u data=%08X [%08X %08X %08X %08X]",
                      slot, uint32_t(count1), bytes1, uint32_t(count2), data, w0, w1, w2, w3);
             }
@@ -254,6 +276,8 @@ PPC_FUNC(sub_8258F5B8)
 
     static std::atomic<uint32_t> s_calls{0};
     const uint32_t n = s_calls.fetch_add(1, std::memory_order_relaxed);
+    g_reads[g_readCount.load(std::memory_order_relaxed) % 16] = { n, sector, count, buf, lr };
+    g_readCount.fetch_add(1, std::memory_order_relaxed);
     if (n == 0)
     {
         DumpGuestWords(base, "code CdStreamRead", 0x8258F5B8u, 0x200u);

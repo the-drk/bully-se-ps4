@@ -287,6 +287,34 @@ PPC_FUNC(sub_826C3F80)
     __imp__sub_826C3F80(ctx, base);
 }
 
+PPC_FUNC_IMPL(__imp__sub_822BDF10);
+
+PPC_FUNC(sub_822BDF10)
+{
+    const uint32_t obj = ctx.r3.u32;
+    if (obj >= 0x80000000u && obj < 0xC0000000u)
+    {
+        const uint32_t sub = *reinterpret_cast<const be32*>(base + obj + 232);
+        if (sub >= 0x80000000u && sub < 0xC0000000u)
+        {
+            const uint32_t vt = *reinterpret_cast<const be32*>(base + sub + 0);
+            const uint32_t fn = (vt >= 0x80000000u && vt < 0xC0000000u)
+                                    ? uint32_t(*reinterpret_cast<const be32*>(base + vt + 76))
+                                    : 0u;
+            if (fn >= 0x82000000u && fn < 0x83000000u)
+            {
+                __imp__sub_822BDF10(ctx, base);
+                return;
+            }
+            static std::atomic<uint32_t> s_badFn{0};
+            if (s_badFn.fetch_add(1, std::memory_order_relaxed) < 8)
+                LOGW("bad vtbl 822BDF10: lr=%08X obj=%08X sub=%08X vt=%08X fn=%08X",
+                     uint32_t(ctx.lr), obj, sub, vt, fn);
+        }
+    }
+    ctx.r3.u64 = 0;
+}
+
 PPC_FUNC_IMPL(__imp__sub_8258F5B8);
 
 namespace

@@ -198,10 +198,6 @@ PPC_FUNC(sub_82191478)
 PPC_FUNC_IMPL(__imp__sub_8258F5B8);
 PPC_FUNC_IMPL(__imp__sub_8258EF60);
 
-#ifdef BULLY_TITLE
-PPC_FUNC_IMPL(__imp__NtReadFile);
-#endif
-
 PPC_FUNC(sub_8258F5B8)
 {
     const uint32_t ch = ctx.r3.u32;

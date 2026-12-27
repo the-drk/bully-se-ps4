@@ -97,7 +97,8 @@ namespace vk::renderer::detail
         const bool same = into.image && into.format == format && into.depth == depth && into.scale == scale &&
                           (into.attachmentView || !attachment);
         if (same && fits) return true;
-        if (!exact && same)
+        if ((!exact && same) ||
+            (depth && into.image && into.format == format && into.depth == depth && into.scale == scale))
         {
             width = std::max(width, into.width);
             height = std::max(height, into.height);

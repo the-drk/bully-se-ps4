@@ -275,9 +275,9 @@ PPC_FUNC(sub_826C3F80)
                     {
                         static std::atomic<uint32_t> s_badFn{0};
                         if (s_badFn.fetch_add(1, std::memory_order_relaxed) < 8)
-                            LOGW("bad vtbl 826C3F80: lr=%08X obj=%08X target=%08X vt=%08X fn=%08X (ret 1)",
+                            LOGW("bad vtbl 826C3F80: lr=%08X obj=%08X target=%08X vt=%08X fn=%08X",
                                  uint32_t(ctx.lr), obj, target, vt, fn);
-                        ctx.r3.u64 = 1;
+                        ctx.r3.u64 = 0;
                         return;
                     }
                 }

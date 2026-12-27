@@ -1028,6 +1028,14 @@ PPC_FUNC(__imp__NtReadFile)
         uint32_t status = (got == 0 && length != 0) ? X_STATUS_END_OF_FILE : X_STATUS_SUCCESS;
         if (iosb) { iosb->status = status; iosb->information = uint32_t(got); }
         if (event) event->Set();
+        if (buffer == 0x89EA1700u)
+        {
+            static std::atomic<uint32_t> s_bufLogs{0};
+            if (s_bufLogs.fetch_add(1, std::memory_order_relaxed) < 8)
+                LOGI("ntread 89EA1700: %s len=%u off=%lld got=%zu st=%08X w0=%08X",
+                     file->path.filename().string().c_str(), length, (long long)offset, got, status,
+                     got >= 4 ? uint32_t(*reinterpret_cast<const be32*>(guest::Base() + buffer)) : 0u);
+        }
         if (TraceFiles())
             LOGK("read %s: %u bytes at %lld -> %zu into %08X (%s)", file->path.filename().string().c_str(),
                  length, (long long)offset, got, buffer, status ? "eof" : "ok");

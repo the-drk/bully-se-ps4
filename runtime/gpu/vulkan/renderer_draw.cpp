@@ -762,8 +762,8 @@ void vk::renderer::detail::DrawInSlot(const gpu::RegisterFile& r, const DrawCall
     {
         static std::atomic<uint32_t> s_primLogs{0};
         if (s_primLogs.fetch_add(1, std::memory_order_relaxed) < 8)
-            LOGW("renderer: unsupported primitive type=%u (verts=%u indices=%u)",
-                 call.primitive, call.vertexCount, call.indexCount);
+            LOGW("renderer: unsupported primitive type=%u (indices=%u)",
+                 call.primitive, call.indexCount);
         Skip("primitive type");
         return;
     }

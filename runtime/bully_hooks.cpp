@@ -220,13 +220,14 @@ PPC_FUNC(sub_8258F5B8)
     static std::atomic<uint32_t> s_cdLogs{0};
     if (s_cdLogs.fetch_add(1, std::memory_order_relaxed) < 8)
     {
-        const uint8_t async = base[0x8311B54Cu];
-        const uint32_t hdl = uint32_t(*reinterpret_cast<const be32*>(base + 0x8311B550u));
+        const uint8_t async = base[0x830FB54Cu];
+        const uint8_t enabled = base[0x830FB54Du];
+        const uint32_t hdl = uint32_t(*reinterpret_cast<const be32*>(base + 0x830FB550u));
         const uint32_t w0 = (buf >= 0x80000000u && buf < 0xC0000000u)
                                 ? uint32_t(*reinterpret_cast<const be32*>(base + buf))
                                 : 0u;
-        LOGI("cdread 8258F5B8: lr=%08X hdl=%08X ch=%u buf=%08X sec=%u cnt=%u ret=%u async=%u syncRet=%u w0=%08X",
-             lr, hdl, ch, buf, sector, count, ret, unsigned(async), syncRet, w0);
+        LOGI("cdread 8258F5B8: lr=%08X hdl=%08X ch=%u buf=%08X sec=%u cnt=%u ret=%u async=%u en=%u syncRet=%u w0=%08X",
+             lr, hdl, ch, buf, sector, count, ret, unsigned(async), unsigned(enabled), syncRet, w0);
     }
 }
 

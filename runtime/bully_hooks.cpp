@@ -168,6 +168,33 @@ PPC_FUNC(sub_822DB888)
     --t_depth;
 }
 
+PPC_FUNC_IMPL(__imp__sub_82191478);
+
+PPC_FUNC(sub_82191478)
+{
+    const uint32_t dst = ctx.r3.u32;
+    const uint32_t src = ctx.r4.u32;
+    if (dst >= 0x80000000u && dst < 0xC0000000u &&
+        src >= 0x80000000u && src < 0xC0000000u)
+    {
+        const uint32_t str = *reinterpret_cast<const be32*>(base + src);
+        if (str != 0 && (str < 0x80000008u || str >= 0xC0000000u))
+        {
+            static std::atomic<uint32_t> s_badStr{0};
+            if (s_badStr.fetch_add(1, std::memory_order_relaxed) < 8)
+                LOGW("bad str 82191478: lr=%08X dst=%08X src=%08X str=%08X",
+                     uint32_t(ctx.lr), dst, src, str);
+            return;
+        }
+        __imp__sub_82191478(ctx, base);
+        return;
+    }
+    static std::atomic<uint32_t> s_badArg{0};
+    if (s_badArg.fetch_add(1, std::memory_order_relaxed) < 8)
+        LOGW("bad arg 82191478: lr=%08X dst=%08X src=%08X",
+             uint32_t(ctx.lr), dst, src);
+}
+
 PPC_FUNC(sub_825B6668)
 {
     const uint32_t table = ctx.r3.u32;

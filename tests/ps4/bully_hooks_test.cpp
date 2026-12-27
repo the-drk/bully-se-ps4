@@ -7,7 +7,7 @@
 
 namespace
 {
-    int g_streamCalls = 0, g_dispatchCalls = 0, g_updateCalls = 0, g_xformCalls = 0, g_failures = 0;
+    int g_streamCalls = 0, g_dispatchCalls = 0, g_updateCalls = 0, g_xformCalls = 0, g_strCalls = 0, g_failures = 0;
 
     void Check(bool ok, const char* what)
     {
@@ -23,11 +23,13 @@ PPC_FUNC_IMPL(__imp__sub_824920E0) { (void)base; ++g_streamCalls; ctx.r3.u64 = 1
 PPC_FUNC_IMPL(__imp__sub_825B6668) { (void)base; ++g_dispatchCalls; ctx.r3.u64 = 0; }
 PPC_FUNC_IMPL(__imp__sub_82692058) { (void)ctx; (void)base; ++g_updateCalls; }
 PPC_FUNC_IMPL(__imp__sub_82197938) { (void)ctx; (void)base; ++g_xformCalls; }
+PPC_FUNC_IMPL(__imp__sub_82191478) { (void)ctx; (void)base; ++g_strCalls; }
 
 PPC_FUNC(sub_824920E0);
 PPC_FUNC(sub_825B6668);
 PPC_FUNC(sub_82692058);
 PPC_FUNC(sub_82197938);
+PPC_FUNC(sub_82191478);
 
 static void KnownFunction(PPCContext&, uint8_t*) {}
 PPCFunc* FakeLookup(uint32_t address) { return address == 0x82100000u ? KnownFunction : nullptr; }
@@ -80,6 +82,14 @@ int main()
     ctx.r3.u64 = 0x80000300u;
     sub_82197938(ctx, base);
     Check(g_xformCalls == 1, "a valid object in 82197938 reaches the original");
+
+    put32(0x500, 0x3F800000u);
+    ctx.r3.u64 = 0x80000510u; ctx.r4.u64 = 0x80000500u;
+    sub_82191478(ctx, base);
+    Check(g_strCalls == 0, "a float masquerading as a string pointer is refused");
+    put32(0x500, 0x80000600u);
+    sub_82191478(ctx, base);
+    Check(g_strCalls == 1, "a valid string pointer in 82191478 reaches the original");
 
     return g_failures != 0;
 }

@@ -1371,6 +1371,48 @@ PPC_FUNC(__imp__NtFlushBuffersFile)
 
 PPC_FUNC(__imp__NtQueryVolumeInformationFile)
 {
+    const uint32_t iosbPtr   = ctx.r4.u32;
+    const uint32_t buffer    = ctx.r5.u32;
+    const uint32_t length    = ctx.r6.u32;
+    const uint32_t infoClass = ctx.r7.u32;
+
+    if (buffer)
+    {
+        // Match XamContentGetDeviceData: report 16 GiB total, 8 GiB free.
+        constexpr uint32_t kSectorsPerUnit = 8;
+        constexpr uint32_t kBytesPerSector = 512;
+        constexpr uint64_t kUnitBytes = uint64_t(kSectorsPerUnit) * kBytesPerSector;
+        constexpr uint64_t kTotalUnits = (16ull * 1024 * 1024 * 1024) / kUnitBytes;
+        constexpr uint64_t kFreeUnits  = ( 8ull * 1024 * 1024 * 1024) / kUnitBytes;
+
+        if (infoClass == 3 && length >= 24) // FileFsSizeInformation
+        {
+            *GuestPtr<be64>(buffer + 0)  = kTotalUnits;
+            *GuestPtr<be64>(buffer + 8)  = kFreeUnits;
+            *GuestPtr<be32>(buffer + 16) = kSectorsPerUnit;
+            *GuestPtr<be32>(buffer + 20) = kBytesPerSector;
+            if (iosbPtr)
+            {
+                auto* iosb = GuestPtr<XIoStatusBlock>(iosbPtr);
+                iosb->status = X_STATUS_SUCCESS;
+                iosb->information = 24;
+            }
+        }
+        else if (infoClass == 7 && length >= 32) // FileFsFullSizeInformation
+        {
+            *GuestPtr<be64>(buffer + 0)  = kTotalUnits;
+            *GuestPtr<be64>(buffer + 8)  = kFreeUnits;
+            *GuestPtr<be64>(buffer + 16) = kFreeUnits;
+            *GuestPtr<be32>(buffer + 24) = kSectorsPerUnit;
+            *GuestPtr<be32>(buffer + 28) = kBytesPerSector;
+            if (iosbPtr)
+            {
+                auto* iosb = GuestPtr<XIoStatusBlock>(iosbPtr);
+                iosb->status = X_STATUS_SUCCESS;
+                iosb->information = 32;
+            }
+        }
+    }
     ctx.r3.u64 = X_STATUS_SUCCESS;
 }
 

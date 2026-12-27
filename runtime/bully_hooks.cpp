@@ -236,6 +236,14 @@ PPC_FUNC(sub_8258F5B8)
     }
     if (n < 4) DumpGuestWords(base, "CdStream globals", 0x830FB540u, 0x60u);
 
+    const uint32_t worldHdl = bully::WorldHandle().load(std::memory_order_relaxed);
+    const uint32_t curHdl = *reinterpret_cast<const be32*>(base + 0x830FB550u);
+    if (worldHdl != 0 && curHdl != worldHdl)
+    {
+        *reinterpret_cast<be32*>(base + 0x830FB550u) = worldHdl;
+        bully::Trace("cdread fix hdl: %08X -> %08X", curHdl, worldHdl);
+    }
+
     __imp__sub_8258F5B8(ctx, base);
 
     if (n < 32 || (n % 10000u) == 0)

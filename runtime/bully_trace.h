@@ -1,12 +1,20 @@
 // Disc-streaming trace for Bully, in a file of its own: the runtime log folds
 // lines that differ only in their numbers (log.h), which would eat a code dump.
 #pragma once
+#include <atomic>
 #include <cstdarg>
+#include <cstdint>
 #include <cstdio>
 #include <mutex>
 
 namespace bully
 {
+    inline std::atomic<uint32_t>& WorldHandle()
+    {
+        static std::atomic<uint32_t> s_handle{0};
+        return s_handle;
+    }
+
     __attribute__((format(printf, 1, 2))) inline void Trace(const char* format, ...)
     {
         static std::mutex lock;

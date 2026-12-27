@@ -829,7 +829,10 @@ namespace
         handleOut = InsertHandle(f);
 #if defined(BULLY_TITLE)
         if (f->path.filename() == "World.img")
+        {
+            bully::WorldHandle().store(handleOut, std::memory_order_relaxed);
             bully::Trace("world open: h=%08X size=%llu", handleOut, static_cast<unsigned long long>(f->size));
+        }
 #endif
         static std::atomic<uint32_t> s_openLogCount{0};
         if (TraceFiles())

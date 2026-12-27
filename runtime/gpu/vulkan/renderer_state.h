@@ -1412,6 +1412,7 @@ namespace vk::renderer::detail
     DrawPlace WriteIndices(uint32_t address, uint32_t count, bool wide,
                            uint32_t& lowest, uint32_t& highest);
     DrawPlace WriteRectangleIndices(uint32_t rectangles);
+    DrawPlace WriteQuadIndices(uint32_t quads);
 
     // ---- renderer_pipelines.cpp ----
     const Shader* ShaderFor(shader::Type type, uint64_t hash, const uint32_t* code, size_t words);

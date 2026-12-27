@@ -1034,6 +1034,27 @@ namespace vk::renderer::detail
         }
         return place;
     }
+
+    DrawPlace WriteQuadIndices(uint32_t quads)
+    {
+        DrawPlace place = PlaceInTable(quads * 4 - 1, 0);
+        if (place.refused) return place;
+        place.indices = AllocateFrom(g.indexStream, quads * 6 * 4, kIndexChunk, kArenaIndices);
+        if (place.indices == UINT32_MAX)
+        {
+            place.refused = kArenaFull;
+            return place;
+        }
+        uint8_t* list = ArenaAt(place.indices);
+        const uint32_t first = place.slot << bindings::kTableIndexBits;
+        for (uint32_t q = 0; q < quads; q++)
+        {
+            const uint32_t a = first + q * 4, b = a + 1, c = a + 2, d = a + 3;
+            const uint32_t six[6] = { a, b, c, a, c, d };
+            std::memcpy(list + q * 24, six, sizeof six);
+        }
+        return place;
+    }
 }
 
 #endif  // MW2_HAVE_VULKAN

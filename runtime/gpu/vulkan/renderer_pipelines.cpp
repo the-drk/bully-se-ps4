@@ -278,6 +278,8 @@ namespace vk::renderer::detail
         // draw, so by here it is an ordinary triangle list.
         case 8:  return VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
         case 12: return VK_PRIMITIVE_TOPOLOGY_LINE_STRIP;      // line loop
+        // A quad list is expanded into two triangles per quad before the draw.
+        case 13: return VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
         default: return VK_PRIMITIVE_TOPOLOGY_MAX_ENUM;
         }
     }

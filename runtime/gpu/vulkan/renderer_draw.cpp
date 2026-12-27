@@ -1192,6 +1192,9 @@ void vk::renderer::detail::DrawInSlot(const gpu::RegisterFile& r, const DrawCall
     const uint32_t rectangles =
         (call.primitive == 8 && !call.indexed) ? call.indexCount / 3 : 0;
     if (call.primitive == 8 && !rectangles) { Skip("rectangle list this pass cannot expand"); return; }
+    const uint32_t quads =
+        (call.primitive == 13 && !call.indexed) ? call.indexCount / 4 : 0;
+    if (call.primitive == 13 && !quads) { Skip("quad list this pass cannot expand"); return; }
 
     // Written again for the shaders an object had the frame before, when
     // they stand in for this draw's (below).
@@ -1209,7 +1212,9 @@ void vk::renderer::detail::DrawInSlot(const gpu::RegisterFile& r, const DrawCall
     // counts its vertices from its own first entry of the draw table.
     if (!call.indexed)
     {
-        place = rectangles ? WriteRectangleIndices(rectangles) : PlaceInTable(highestVertex, 0);
+        place = rectangles ? WriteRectangleIndices(rectangles)
+              : quads      ? WriteQuadIndices(quads)
+                           : PlaceInTable(highestVertex, 0);
         if (place.refused == kArenaFull) { full = true; return; }
         if (place.refused) { Skip(place.refused); return; }
     }
@@ -1915,7 +1920,7 @@ void vk::renderer::detail::DrawInSlot(const gpu::RegisterFile& r, const DrawCall
         bound.pixelConstants = constants.pixelFloats;
     }
 
-    if (call.indexed || rectangles)
+    if (call.indexed || rectangles || quads)
     {
         // The whole arena is bound once, and each draw names where its
         // indices start: a new binding every draw made the driver emit it
@@ -1929,7 +1934,7 @@ void vk::renderer::detail::DrawInSlot(const gpu::RegisterFile& r, const DrawCall
             bound.indexBuffer = g.arena;
         }
         op.set |= DrawOp::kIndexed;
-        op.count = rectangles ? rectangles * 6 : call.indexCount;
+        op.count = rectangles ? rectangles * 6 : quads ? quads * 6 : call.indexCount;
         // The index buffer is the whole arena, so its offsets are whole-buffer ones.
         op.firstIndex = (g.arenaBase + place.indices) / 4;
         op.table = place.table;

@@ -39,6 +39,7 @@ namespace gpu
         RB_COLOR3_INFO          = 0x2005,
         PA_SC_SCREEN_SCISSOR_TL = 0x200E,
         PA_SC_SCREEN_SCISSOR_BR = 0x200F,
+        PA_SC_WINDOW_OFFSET     = 0x2080,
         PA_SC_WINDOW_SCISSOR_TL = 0x2081,
         PA_SC_WINDOW_SCISSOR_BR = 0x2082,
         RB_COLOR_MASK           = 0x2104,
@@ -114,6 +115,10 @@ namespace gpu
         uint32_t MsaaSamples() const { return (value >> 16) & 0x3; }
         uint32_t HiZPitch() const    { return (value >> 18) & 0x3FFF; }
     };
+
+    // PA_SC_WINDOW_OFFSET carries signed 15-bit X (bits 0..14) and Y (bits 16..30).
+    inline int32_t WindowOffsetX(uint32_t reg) { return int32_t(reg << 17) >> 17; }
+    inline int32_t WindowOffsetY(uint32_t reg) { return int32_t(reg << 1) >> 17; }
 
     struct ColorInfo
     {

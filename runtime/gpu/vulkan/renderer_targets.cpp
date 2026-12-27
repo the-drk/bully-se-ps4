@@ -456,7 +456,8 @@ namespace vk::renderer::detail
     // The rectangle of a multisampled colour target resolved into `into`, an
     // image of its format in TRANSFER_DST, at the same place. Outside any
     // render pass; the target is an attachment again afterwards.
-    void ResolveColourInto(Target& target, VkOffset2D at, uint32_t width, uint32_t height, VkImage into)
+    void ResolveColourIntoAt(Target& target, VkOffset2D srcAt, VkOffset2D dstAt,
+                             uint32_t width, uint32_t height, VkImage into)
     {
         RecordBarrier(target.image, VK_IMAGE_ASPECT_COLOR_BIT,
                       VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
@@ -464,9 +465,9 @@ namespace vk::renderer::detail
                       kColourStages, VK_PIPELINE_STAGE_TRANSFER_BIT);
         VkImageResolve region{};
         region.srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
-        region.srcOffset = Scaled(at.x, at.y, 0, target.scale);
+        region.srcOffset = Scaled(srcAt.x, srcAt.y, 0, target.scale);
         region.dstSubresource = region.srcSubresource;
-        region.dstOffset = region.srcOffset;
+        region.dstOffset = Scaled(dstAt.x, dstAt.y, 0, target.scale);
         region.extent = { width * target.scale, height * target.scale, 1 };
         const VkImage from = target.image;
         Record([=](VkCommandBuffer command) {
@@ -477,6 +478,11 @@ namespace vk::renderer::detail
                       VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                       VK_ACCESS_TRANSFER_READ_BIT, kColourAccess,
                       VK_PIPELINE_STAGE_TRANSFER_BIT, kColourStages);
+    }
+
+    void ResolveColourInto(Target& target, VkOffset2D at, uint32_t width, uint32_t height, VkImage into)
+    {
+        ResolveColourIntoAt(target, at, at, width, height, into);
     }
 
     // What a copy out of a colour target reads, in TRANSFER_SRC. For a

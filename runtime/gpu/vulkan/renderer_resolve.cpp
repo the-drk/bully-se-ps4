@@ -558,8 +558,27 @@ void vk::renderer::Resolve(const gpu::RegisterFile& r)
 #endif
     g.resolveEpoch++;
     const gpu::CopyControl control{ r[gpu::RB_COPY_CONTROL] };
+    // Resolve reads the raw destination rectangle before PA_SC_WINDOW_OFFSET;
+    // predicated tiling shifts RB_COPY_DEST_BASE by the macro-tile offset while
+    // keeping PA_SC_WINDOW_SCISSOR in full-surface coordinates.
+    const gpu::ScissorCorner rawTL{ r[gpu::PA_SC_WINDOW_SCISSOR_TL] };
+    const gpu::ScissorCorner rawBR{ r[gpu::PA_SC_WINDOW_SCISSOR_BR] };
     VkRect2D rect{};
-    ScissorOf(r, rect);
+    rect.offset = { int32_t(rawTL.X()), int32_t(rawTL.Y()) };
+    rect.extent = { rawBR.X() > rawTL.X() ? rawBR.X() - rawTL.X() : 0u,
+                    rawBR.Y() > rawTL.Y() ? rawBR.Y() - rawTL.Y() : 0u };
+    const uint32_t winReg = r[gpu::PA_SC_WINDOW_OFFSET];
+    const int32_t winOffX = gpu::WindowOffsetX(winReg);
+    const int32_t winOffY = gpu::WindowOffsetY(winReg);
+    const bool winOffEnabled = (rawTL.value & 0x80000000u) == 0;
+    const auto tiledSrcOffset = [&](uint32_t srcW, uint32_t srcH, bool tiled) -> VkOffset2D {
+        if (!tiled) return rect.offset;
+        int32_t sx = rect.offset.x + (winOffEnabled ? winOffX : 0);
+        int32_t sy = rect.offset.y + (winOffEnabled ? winOffY : 0);
+        if (sx < 0 || uint32_t(sx) >= srcW) sx = 0;
+        if (sy < 0 || uint32_t(sy) >= srcH) sy = 0;
+        return { sx, sy };
+    };
     const uint32_t destination = r[gpu::RB_COPY_DEST_BASE] & ~0xFFFu;
     const gpu::SurfaceInfo surface{ r[gpu::RB_SURFACE_INFO] };
     const gpu::ColorInfo colour{ r[gpu::RB_COLOR_INFO] };
@@ -578,32 +597,6 @@ void vk::renderer::Resolve(const gpu::RegisterFile& r)
         g.resolves++;
         EndPass();
         PassTimesMark("at a depth resolve's start");
-        // A rectangle taller than the surface goes on into the surface that
-        // lies after it in EDRAM, where there is one. Black Ops III's two
-        // shadow maps are 1,024 rows each, one after the other, and one
-        // resolve 2,048 rows tall copies both out as the one texture the
-        // world's shaders read; a surface here is an image, and the copy
-        // held the first map alone, the second half of it empty.
-        // `rows` is how many rows of EDRAM, from the first surface's first,
-        // lie before the surface asked for.
-        const uint32_t bottom = uint32_t(rect.offset.y) + rect.extent.height;
-        const uint32_t tilesAcross = ((surface.Pitch() << (surface.MsaaSamples() == 2 ? 1 : 0)) + 79) / 80;
-        const auto after = [&](uint32_t rows) -> Target* {
-            if (rows >= bottom || rect.offset.y) return nullptr;
-            const uint32_t tile = depthInfo.BaseTile() +
-                                  ((rows << (surface.MsaaSamples() ? 1 : 0)) + 15) / 16 * tilesAcross;
-            Target* const next = FindTarget(DepthKey(tile, uint32_t(g.depthFormat), surface.MsaaSamples(),
-                                                     from->scale));
-            return next && next->scale == from->scale && next->samples == from->samples ? next : nullptr;
-        };
-        // Rows the surface lacks and no other holds are the surface's own,
-        // which a draw with no scissor then grows to.
-        if (!after(from->height)) from->rowsRead = std::max(from->rowsRead, bottom);
-        // What of its own rows it has been read to, as a colour surface's is kept.
-        from->rowsRead = std::max(from->rowsRead, std::min(bottom, from->height));
-
-        uint32_t width = std::min(rect.extent.width, from->width - uint32_t(rect.offset.x));
-        uint32_t height = std::min(rect.extent.height, from->height - uint32_t(rect.offset.y));
 
         // The sun shadow map is one 1024x2048 surface holding two cascades, and
         // the title fills it with two resolves: the first to the surface's base,
@@ -619,19 +612,58 @@ void vk::renderer::Resolve(const gpu::RegisterFile& r)
         const gpu::CopyDestInfo destInfo{ r[gpu::RB_COPY_DEST_INFO] };
         const uint32_t texelBytes = std::max(1u, gpu::TextureFormatOf(destInfo.Format()).bitsPerBlock / 8);
         const uint32_t rowBytes = destPitch.Pitch() * texelBytes;
-        uint32_t surfaceBase = destination, row = 0;
-        for (const auto& [base, known] : g.resolveSurfaces)
-            if (known.frame == g.frames && base < destination &&
-                destination - base < known.bytes && known.rowBytes == rowBytes && rowBytes &&
-                (destination - base) % rowBytes == 0)
-            {
-                surfaceBase = base;
-                row = (destination - base) / rowBytes;
-                break;
-            }
-        if (surfaceBase == destination && rowBytes)
-            g.resolveSurfaces[destination] = { rowBytes * std::min(destPitch.Height(), 8192u),
-                                               rowBytes, g.frames };
+        const uint32_t destX = uint32_t(rect.offset.x);
+        const uint32_t tileByteOffset = uint32_t(rect.offset.y) * rowBytes +
+                                        (destX / 32u) * 1024u * texelBytes;
+        const uint32_t surfPitch = destPitch.Pitch() ? std::min(destPitch.Pitch(), 4096u)
+                                                     : destX + rect.extent.width;
+        const bool tiled = from->width < surfPitch &&
+                           (destX % 32u) == 0 && (uint32_t(rect.offset.y) % 32u) == 0 &&
+                           rowBytes && tileByteOffset <= destination;
+        const VkOffset2D srcAt = tiledSrcOffset(from->width, from->height, tiled);
+        uint32_t surfaceBase = tiled ? ((destination - tileByteOffset) & ~0xFFFu) : destination, row = 0;
+        if (!tiled)
+        {
+            for (const auto& [base, known] : g.resolveSurfaces)
+                if (known.frame == g.frames && base < destination &&
+                    destination - base < known.bytes && known.rowBytes == rowBytes && rowBytes &&
+                    (destination - base) % rowBytes == 0)
+                {
+                    surfaceBase = base;
+                    row = (destination - base) / rowBytes;
+                    break;
+                }
+            if (surfaceBase == destination && rowBytes)
+                g.resolveSurfaces[destination] = { rowBytes * std::min(destPitch.Height(), 8192u),
+                                                   rowBytes, g.frames };
+        }
+
+        // A rectangle taller than the surface goes on into the surface that
+        // lies after it in EDRAM, where there is one. Black Ops III's two
+        // shadow maps are 1,024 rows each, one after the other, and one
+        // resolve 2,048 rows tall copies both out as the one texture the
+        // world's shaders read; a surface here is an image, and the copy
+        // held the first map alone, the second half of it empty.
+        // `rows` is how many rows of EDRAM, from the first surface's first,
+        // lie before the surface asked for.
+        const uint32_t bottom = uint32_t(srcAt.y) + rect.extent.height;
+        const uint32_t tilesAcross = ((surface.Pitch() << (surface.MsaaSamples() == 2 ? 1 : 0)) + 79) / 80;
+        const auto after = [&](uint32_t rows) -> Target* {
+            if (tiled || rows >= bottom || srcAt.y) return nullptr;
+            const uint32_t tile = depthInfo.BaseTile() +
+                                  ((rows << (surface.MsaaSamples() ? 1 : 0)) + 15) / 16 * tilesAcross;
+            Target* const next = FindTarget(DepthKey(tile, uint32_t(g.depthFormat), surface.MsaaSamples(),
+                                                     from->scale));
+            return next && next->scale == from->scale && next->samples == from->samples ? next : nullptr;
+        };
+        // Rows the surface lacks and no other holds are the surface's own,
+        // which a draw with no scissor then grows to.
+        if (!after(from->height)) from->rowsRead = std::max(from->rowsRead, bottom);
+        // What of its own rows it has been read to, as a colour surface's is kept.
+        from->rowsRead = std::max(from->rowsRead, std::min(bottom, from->height));
+
+        uint32_t width = std::min(rect.extent.width, from->width > uint32_t(srcAt.x) ? from->width - uint32_t(srcAt.x) : 0u);
+        uint32_t height = std::min(rect.extent.height, from->height > uint32_t(srcAt.y) ? from->height - uint32_t(srcAt.y) : 0u);
 
         // A resolve lands where its rectangle sits: one that starts 16 rows down
         // the EDRAM surface starts 16 rows down the texture too, as Xenia's
@@ -639,7 +671,6 @@ void vk::renderer::Resolve(const gpu::RegisterFile& r)
         // from the draw scissor rounded down to 8, which moves with the camera;
         // writing them at row 0 moved every shadow the atlas casts by that many
         // texels, and by a different amount as the view turned.
-        const uint32_t destX = uint32_t(rect.offset.x);
         const uint32_t destY = row + uint32_t(rect.offset.y);
 
         Resolved& into = ResolveCopyFor(surfaceBase, true);
@@ -656,7 +687,8 @@ void vk::renderer::Resolve(const gpu::RegisterFile& r)
         // would lose what the frame's earlier resolves put there. A copy
         // landing further down, or into such an image, goes through the
         // surface's twin.
-        const bool direct = from->samples != VK_SAMPLE_COUNT_1_BIT && row == 0 &&
+        const bool direct = !tiled && from->samples != VK_SAMPLE_COUNT_1_BIT && row == 0 &&
+                            srcAt.x == int32_t(destX) && srcAt.y == int32_t(destY) &&
                             (firstThisFrame || into.attachmentView);
         if (!destination || !width || !height ||
             !MakeResolveImage(into, imageWidth, imageHeight, from->scale, from->format, true, firstThisFrame,
@@ -665,14 +697,25 @@ void vk::renderer::Resolve(const gpu::RegisterFile& r)
 #if defined(BULLY_TITLE)
             static uint32_t s_dskip = 0;
             if (s_dskip++ < 4)
-                LOGW("resolve-diag depth skip: dst=%08X rect=(%d,%d %ux%u) src=%ux%u surf=%ux%u wh=%ux%u direct=%d",
-                     destination, rect.offset.x, rect.offset.y, rect.extent.width, rect.extent.height,
-                     from->width, from->height, destPitch.Pitch(), destPitch.Height(), width, height, direct ? 1 : 0);
+                LOGW("resolve-diag depth skip: dst=%08X base=%08X rect=(%d,%d %ux%u) srcAt=(%d,%d) win=%08X src=%ux%u surf=%ux%u wh=%ux%u tiled=%d direct=%d",
+                     destination, surfaceBase, rect.offset.x, rect.offset.y, rect.extent.width, rect.extent.height,
+                     srcAt.x, srcAt.y, winReg, from->width, from->height, destPitch.Pitch(), destPitch.Height(),
+                     width, height, tiled ? 1 : 0, direct ? 1 : 0);
 #endif
             Skip("depth resolve destination image");
             SubmitIfFilling();
             return;
         }
+#if defined(BULLY_TITLE)
+        if (tiled)
+        {
+            static uint32_t s_dtile = 0;
+            if (s_dtile++ < 8)
+                LOGI("resolve-diag depth tiled: dst=%08X->%08X srcAt=(%d,%d) dstAt=(%u,%u) %ux%u win=%08X tl=%08X src=%ux%u surf=%ux%u",
+                     destination, surfaceBase, srcAt.x, srcAt.y, destX, destY, width, height,
+                     winReg, rawTL.value, from->width, from->height, imageWidth, imageHeight);
+        }
+#endif
         width = std::min(width, into.width > destX ? into.width - destX : 0u);
         height = std::min(height, into.height > destY ? into.height - destY : 0u);
         const bool keep = into.writtenFrame == g.frames;
@@ -731,10 +774,10 @@ void vk::renderer::Resolve(const gpu::RegisterFile& r)
         };
 
         if (direct)
-            ResolveDepthInto(*from, rect.offset, width, height, into.image, into.attachmentView, before,
+            ResolveDepthInto(*from, srcAt, width, height, into.image, into.attachmentView, before,
                              ReadStages(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_ACCESS_SHADER_READ_BIT,
                              ReadStages());
-        else if (!copyOut(*from, rect.offset, destY, width, height, before))
+        else if (!copyOut(*from, srcAt, destY, width, height, before))
         {
             Skip("depth resolve of a multisampled surface");
             SubmitIfFilling();
@@ -746,17 +789,17 @@ void vk::renderer::Resolve(const gpu::RegisterFile& r)
         {
             const uint32_t partRows = std::min({ part->height, bottom - rows,
                                                  into.height > row + rows ? into.height - (row + rows) : 0u });
-            const uint32_t partWidth = std::min(width, part->width > uint32_t(rect.offset.x)
-                                                           ? part->width - uint32_t(rect.offset.x) : 0u);
+            const uint32_t partWidth = std::min(width, part->width > uint32_t(srcAt.x)
+                                                           ? part->width - uint32_t(srcAt.x) : 0u);
             if (!partRows || !partWidth ||
-                !copyOut(*part, { rect.offset.x, 0 }, row + rows, partWidth, partRows,
+                !copyOut(*part, { srcAt.x, 0 }, row + rows, partWidth, partRows,
                          VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL))
                 break;
         }
         PassTimesMark("depth resolve %ux%u %ux", width * from->scale, height * from->scale, unsigned(from->samples));
         g.depthResolves++;
         if (DumpingResolves())
-            DumpResolve(into, destination, { depthInfo.BaseTile(), surface.Pitch(), 0, surface.MsaaSamples(), true, 0 });
+            DumpResolve(into, surfaceBase, { depthInfo.BaseTile(), surface.Pitch(), 0, surface.MsaaSamples(), true, 0 });
         ClearAfterResolve(r, control);
         PassTimesMark("clears after a resolve");
         if (!SubmitIfFilling()) Skip("frame submission failed");
@@ -805,7 +848,6 @@ void vk::renderer::Resolve(const gpu::RegisterFile& r)
 
     EndPass();
     PassTimesMark("at a colour resolve's start");
-    source->rowsRead = std::max(source->rowsRead, (uint32_t(rect.offset.y) + rect.extent.height) * down);
 
     // The image is the destination surface RB_COPY_DEST_PITCH describes, not
     // the rectangle, and the rectangle lands at its own offset in it -- as
@@ -817,21 +859,32 @@ void vk::renderer::Resolve(const gpu::RegisterFile& r)
     // pass into a dark bar along the bottom of the screen when aiming down
     // the sights.
     const gpu::CopyDestPitch destPitch{ r[gpu::RB_COPY_DEST_PITCH] };
+    const gpu::CopyDestInfo destInfo{ r[gpu::RB_COPY_DEST_INFO] };
+    const uint32_t texelBytes = std::max(1u, gpu::TextureFormatOf(destInfo.Format()).bitsPerBlock / 8);
+    const uint32_t rowBytes = destPitch.Pitch() * texelBytes;
     const uint32_t destX = uint32_t(rect.offset.x);
     const uint32_t destY = uint32_t(rect.offset.y);
     uint32_t surfaceWidth = destPitch.Pitch() ? std::min(destPitch.Pitch(), 4096u)
                                               : destX + rect.extent.width;
-    if (auto fetched = g.fetchedWidth.find(destination);
+    const uint32_t srcWidth = source->width / across;
+    const uint32_t srcHeight = source->height / down;
+    const uint32_t tileByteOffset = destY * rowBytes + (destX / 32u) * 1024u * texelBytes;
+    const bool tiled = srcWidth < surfaceWidth && (destX % 32u) == 0 && (destY % 32u) == 0 &&
+                       rowBytes && tileByteOffset <= destination;
+    const uint32_t destBase = tiled ? ((destination - tileByteOffset) & ~0xFFFu) : destination;
+    const VkOffset2D srcAt = tiledSrcOffset(srcWidth, srcHeight, tiled);
+    source->rowsRead = std::max(source->rowsRead, (uint32_t(srcAt.y) + rect.extent.height) * down);
+    if (auto fetched = g.fetchedWidth.find(destBase);
         fetched != g.fetchedWidth.end() && fetched->second > destX && fetched->second < surfaceWidth)
         surfaceWidth = fetched->second;
     const uint32_t surfaceHeight = destPitch.Height() ? std::min(destPitch.Height(), 4096u)
                                                       : destY + rect.extent.height;
     const auto room = [](uint32_t size, uint32_t at) { return size > at ? size - at : 0u; };
     const uint32_t width = std::min({ rect.extent.width, room(surfaceWidth, destX),
-                                      room(source->width / across, destX) });
+                                      room(srcWidth, uint32_t(srcAt.x)) });
     const uint32_t height = std::min({ rect.extent.height, room(surfaceHeight, destY),
-                                       room(source->height / down, destY) });
-    Resolved& into = ResolveCopyFor(destination, false);
+                                       room(srcHeight, uint32_t(srcAt.y)) });
+    Resolved& into = ResolveCopyFor(destBase, false);
     const bool firstThisFrame = into.writtenFrame != g.frames;
     if (!destination || !width || !height ||
         !MakeResolveImage(into, surfaceWidth, surfaceHeight, source->scale, source->format, false,
@@ -840,48 +893,53 @@ void vk::renderer::Resolve(const gpu::RegisterFile& r)
 #if defined(BULLY_TITLE)
         static uint32_t s_cskip = 0;
         if (s_cskip++ < 4)
-            LOGW("resolve-diag colour skip: dst=%08X rect=(%d,%d %ux%u) src=%ux%u surf=%ux%u wh=%ux%u",
-                 destination, rect.offset.x, rect.offset.y, rect.extent.width, rect.extent.height,
-                 source->width, source->height, surfaceWidth, surfaceHeight, width, height);
+            LOGW("resolve-diag colour skip: dst=%08X base=%08X rect=(%d,%d %ux%u) srcAt=(%d,%d) win=%08X src=%ux%u surf=%ux%u wh=%ux%u tiled=%d",
+                 destination, destBase, rect.offset.x, rect.offset.y, rect.extent.width, rect.extent.height,
+                 srcAt.x, srcAt.y, winReg, source->width, source->height, surfaceWidth, surfaceHeight,
+                 width, height, tiled ? 1 : 0);
 #endif
         Skip("resolve destination image");
         SubmitIfFilling();
         return;
     }
 #if defined(BULLY_TITLE)
-    if (surfaceWidth >= 1280 && surfaceHeight >= 720 && (width < 1280 || height < 720))
+    if (tiled)
     {
-        static uint32_t s_sub = 0;
-        if (s_sub++ < 8)
-            LOGW("resolve-diag colour subrect: dst=%08X rect=(%d,%d %ux%u) src=%ux%u (x%u/%u) surf=%ux%u wh=%ux%u",
-                 destination, rect.offset.x, rect.offset.y, rect.extent.width, rect.extent.height,
-                 source->width, source->height, across, down, surfaceWidth, surfaceHeight, width, height);
+        static uint32_t s_ctile = 0;
+        if (s_ctile++ < 8)
+            LOGI("resolve-diag colour tiled: dst=%08X->%08X srcAt=(%d,%d) dstAt=(%u,%u) %ux%u win=%08X tl=%08X src=%ux%u (x%u/%u) surf=%ux%u first=%d",
+                 destination, destBase, srcAt.x, srcAt.y, destX, destY, width, height,
+                 winReg, rawTL.value, source->width, source->height, across, down, surfaceWidth, surfaceHeight,
+                 firstThisFrame ? 1 : 0);
     }
 #endif
     into.writtenFrame = g.frames;
     into.from = sourceKey;
-    // After the draws that sampled this copy's last contents.
+    // After the draws that sampled this copy's last contents; keep earlier
+    // predicated tiles resolved into the same image this frame.
+    const VkImageLayout before = firstThisFrame ? VK_IMAGE_LAYOUT_UNDEFINED
+                                                : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     RecordBarrier(into.image, VK_IMAGE_ASPECT_COLOR_BIT,
-                  VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                  before, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                   0, VK_ACCESS_TRANSFER_WRITE_BIT, ReadStages(), VK_PIPELINE_STAGE_TRANSFER_BIT);
     // The copy is of the surface's format and the rectangle lands where it
     // sits, so a multisampled surface is resolved straight into it, and a
     // single-sampled one copied.
-    const VkOffset2D at{ int32_t(destX), int32_t(destY) };
+    const VkOffset2D dstAt{ int32_t(destX), int32_t(destY) };
     if (source->samples != VK_SAMPLE_COUNT_1_BIT)
-        ResolveColourInto(*source, at, width, height, into.image);
+        ResolveColourIntoAt(*source, srcAt, dstAt, width, height, into.image);
     else
     {
-        const VkImage sourceImage = BeginReadingColour(*source, at, width, height);
+        const VkImage sourceImage = BeginReadingColour(*source, srcAt, width, height);
         const VkImage intoImage = into.image;
         if (across * down > 1)
         {
             // Halved (above): the surface's part this frame drew when it is
             // drawn smaller, as below.
-            const VkOffset2D from{ int32_t(destX * across), int32_t(destY * down) };
+            const VkOffset2D from{ int32_t(srcAt.x * int32_t(across)), int32_t(srcAt.y * int32_t(down)) };
             VkImageBlit blit{};
             if (DrawnSmaller(*source))
-                blit = SceneBlit(*source, VK_IMAGE_ASPECT_COLOR_BIT, from, at, width * across, height * down);
+                blit = SceneBlit(*source, VK_IMAGE_ASPECT_COLOR_BIT, from, dstAt, width * across, height * down);
             else
             {
                 blit.srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
@@ -889,9 +947,9 @@ void vk::renderer::Resolve(const gpu::RegisterFile& r)
                 blit.srcOffsets[1] = Scaled(from.x + int32_t(width * across), from.y + int32_t(height * down), 1,
                                             source->scale);
                 blit.dstSubresource = blit.srcSubresource;
-                blit.dstOffsets[0] = Scaled(at.x, at.y, 0, source->scale);
+                blit.dstOffsets[0] = Scaled(dstAt.x, dstAt.y, 0, source->scale);
             }
-            blit.dstOffsets[1] = Scaled(at.x + int32_t(width), at.y + int32_t(height), 1, source->scale);
+            blit.dstOffsets[1] = Scaled(dstAt.x + int32_t(width), dstAt.y + int32_t(height), 1, source->scale);
             // One sample of each pixel is one pixel of each group.
             const VkFilter filter = control.SampleSelect() >= 4 ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
             Record([=](VkCommandBuffer command) {
@@ -903,7 +961,7 @@ void vk::renderer::Resolve(const gpu::RegisterFile& r)
         {
             // The part of the scene this frame drew, over the rectangle the
             // title names (renderer_scene.cpp).
-            const VkImageBlit blit = SceneBlit(*source, VK_IMAGE_ASPECT_COLOR_BIT, at, at, width, height);
+            const VkImageBlit blit = SceneBlit(*source, VK_IMAGE_ASPECT_COLOR_BIT, srcAt, dstAt, width, height);
             Record([=](VkCommandBuffer command) {
                 vkCmdBlitImage(command, sourceImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                                intoImage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
@@ -913,9 +971,9 @@ void vk::renderer::Resolve(const gpu::RegisterFile& r)
         {
             VkImageCopy copy{};
             copy.srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
-            copy.srcOffset = Scaled(int32_t(destX), int32_t(destY), 0, source->scale);
+            copy.srcOffset = Scaled(srcAt.x, srcAt.y, 0, source->scale);
             copy.dstSubresource = copy.srcSubresource;
-            copy.dstOffset = copy.srcOffset;
+            copy.dstOffset = Scaled(dstAt.x, dstAt.y, 0, source->scale);
             copy.extent = { width * source->scale, height * source->scale, 1 };
             Record([=](VkCommandBuffer command) {
                 vkCmdCopyImage(command, sourceImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
@@ -924,7 +982,7 @@ void vk::renderer::Resolve(const gpu::RegisterFile& r)
         }
 #ifdef AW_TITLE
         if (source->format == VK_FORMAT_R32_SFLOAT)
-            ReadLuminanceBack(sourceImage, r, destX, destY, width, height, source->scale);
+            ReadLuminanceBack(sourceImage, r, uint32_t(srcAt.x), uint32_t(srcAt.y), width, height, source->scale);
 #endif
         EndReadingColour(*source);
     }
@@ -934,12 +992,10 @@ void vk::renderer::Resolve(const gpu::RegisterFile& r)
                   VK_PIPELINE_STAGE_TRANSFER_BIT, ReadStages());
     if (!g.fetchedVolume.empty())
     {
-        const gpu::CopyDestInfo destInfo{ r[gpu::RB_COPY_DEST_INFO] };
-        const uint32_t texelBytes = std::max(1u, gpu::TextureFormatOf(destInfo.Format()).bitsPerBlock / 8);
-        FillResolveVolume(into, destination, destPitch.Pitch(), uint32_t(std::countr_zero(texelBytes)));
+        FillResolveVolume(into, destBase, destPitch.Pitch(), uint32_t(std::countr_zero(texelBytes)));
     }
     PassTimesMark("colour resolve %ux%u %ux", width * source->scale, height * source->scale, unsigned(source->samples));
-    if (DumpingResolves()) DumpResolve(into, destination, sourceKey);
+    if (DumpingResolves()) DumpResolve(into, destBase, sourceKey);
     ClearAfterResolve(r, control);
     PassTimesMark("clears after a resolve");
     if (!SubmitIfFilling()) Skip("frame submission failed");

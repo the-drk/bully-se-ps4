@@ -1285,6 +1285,8 @@ namespace vk::renderer::detail
     // A multisampled target's rectangle resolved straight into a destination
     // at the same place (renderer_targets.cpp).
     void ResolveColourInto(Target& target, VkOffset2D at, uint32_t width, uint32_t height, VkImage into);
+    void ResolveColourIntoAt(Target& target, VkOffset2D srcAt, VkOffset2D dstAt,
+                             uint32_t width, uint32_t height, VkImage into);
     void ResolveDepthInto(Target& target, VkOffset2D at, uint32_t width, uint32_t height,
                           VkImage into, VkImageView intoView, VkImageLayout before, VkPipelineStageFlags usedBy,
                           VkImageLayout after, VkAccessFlags readAs, VkPipelineStageFlags readBy);

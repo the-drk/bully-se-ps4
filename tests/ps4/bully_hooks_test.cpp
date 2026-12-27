@@ -26,6 +26,7 @@ PPC_FUNC_IMPL(__imp__sub_8258EF60) { (void)base; ctx.r3.u64 = 99; }
 STUB(823D0D88)
 STUB(826C3F80)
 STUB(822BDF10)
+STUB(823BF780)
 PPC_FUNC_IMPL(__imp__sub_824920E0) { (void)base; ++g_streamCalls; ctx.r3.u64 = 1; }
 PPC_FUNC_IMPL(__imp__sub_825B6668) { (void)base; ++g_dispatchCalls; ctx.r3.u64 = 0; }
 PPC_FUNC_IMPL(__imp__sub_82692058) { (void)ctx; (void)base; ++g_updateCalls; }

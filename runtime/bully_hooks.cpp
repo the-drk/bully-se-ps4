@@ -509,6 +509,32 @@ PPC_FUNC(sub_828D8DB8)
     __imp__sub_828D8DB8(ctx, base);
 }
 
+PPC_FUNC_IMPL(__imp__sub_823BF780);
+
+PPC_FUNC(sub_823BF780)
+{
+    thread_local uint32_t t_allocDepth = 0;
+    if (t_allocDepth >= 14)
+    {
+        static std::atomic<uint32_t> s_recCnt{0};
+        if (s_recCnt.fetch_add(1, std::memory_order_relaxed) < 8)
+            LOGW("alloc recursion 823BF780: depth=%u heap=%08X size=%u (0x%X) r5=%08X lr=%08X",
+                 t_allocDepth, ctx.r3.u32, ctx.r4.u32, ctx.r4.u32, ctx.r5.u32, uint32_t(ctx.lr));
+        ctx.r3.u64 = 0;
+        return;
+    }
+    if (t_allocDepth >= 12)
+    {
+        static std::atomic<uint32_t> s_warnCnt{0};
+        if (s_warnCnt.fetch_add(1, std::memory_order_relaxed) < 8)
+            LOGW("alloc retry 823BF780: depth=%u heap=%08X size=%u (0x%X) r5=%08X lr=%08X",
+                 t_allocDepth, ctx.r3.u32, ctx.r4.u32, ctx.r4.u32, ctx.r5.u32, uint32_t(ctx.lr));
+    }
+    ++t_allocDepth;
+    __imp__sub_823BF780(ctx, base);
+    --t_allocDepth;
+}
+
 // Single VdSwap caller (BullyRecomp perf-hooks.toml: 0x828E6D84).
 // Motion-blur strength hook (BullyRecomp perf-hooks.toml: 0x82310DE8, r3).
 #endif

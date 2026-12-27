@@ -24,9 +24,24 @@ namespace vk::renderer::detail
     {
         const gpu::ScissorCorner topLeft{ r[gpu::PA_SC_WINDOW_SCISSOR_TL] };
         const gpu::ScissorCorner bottomRight{ r[gpu::PA_SC_WINDOW_SCISSOR_BR] };
-        scissor.offset = { int32_t(topLeft.X()), int32_t(topLeft.Y()) };
-        scissor.extent = { bottomRight.X() > topLeft.X() ? bottomRight.X() - topLeft.X() : 0,
-                           bottomRight.Y() > topLeft.Y() ? bottomRight.Y() - topLeft.Y() : 0 };
+        int32_t x0 = int32_t(topLeft.X());
+        int32_t y0 = int32_t(topLeft.Y());
+        int32_t x1 = int32_t(bottomRight.X());
+        int32_t y1 = int32_t(bottomRight.Y());
+        // Bit 31 of PA_SC_WINDOW_SCISSOR_TL is WINDOW_OFFSET_DISABLE.
+        if ((topLeft.value & 0x80000000u) == 0)
+        {
+            const uint32_t win = r[gpu::PA_SC_WINDOW_OFFSET];
+            const int32_t ox = gpu::WindowOffsetX(win);
+            const int32_t oy = gpu::WindowOffsetY(win);
+            x0 += ox;
+            y0 += oy;
+            x1 += ox;
+            y1 += oy;
+        }
+        scissor.offset = { x0, y0 };
+        scissor.extent = { x1 > x0 ? uint32_t(x1 - x0) : 0u,
+                           y1 > y0 ? uint32_t(y1 - y0) : 0u };
     }
 
     // The viewport is a scale and an offset rather than a rectangle, and
@@ -61,6 +76,24 @@ namespace vk::renderer::detail
         // A viewport of no width is not a transform, it is an unset register.
         if (w == 0.0f || h == 0.0f) { x = float(scissor.offset.x); y = float(scissor.offset.y);
                                       w = float(scissor.extent.width); h = float(scissor.extent.height); }
+        else
+        {
+            const uint32_t win = r[gpu::PA_SC_WINDOW_OFFSET];
+            if (win)
+            {
+                const int32_t ox = gpu::WindowOffsetX(win);
+                const int32_t oy = gpu::WindowOffsetY(win);
+#if defined(BULLY_TITLE)
+                static uint32_t s_winLog = 0;
+                if (s_winLog++ < 4)
+                    LOGI("draw-diag window offset: reg=%08X (%d,%d) tl=%08X br=%08X vp=(%.1f,%.1f %.1fx%.1f)",
+                         win, ox, oy, r[gpu::PA_SC_WINDOW_SCISSOR_TL], r[gpu::PA_SC_WINDOW_SCISSOR_BR],
+                         x, y, w, h);
+#endif
+                x += float(ox);
+                y += float(oy);
+            }
+        }
 
         viewport.x = x;
         viewport.y = y;

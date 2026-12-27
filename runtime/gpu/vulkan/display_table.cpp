@@ -309,6 +309,13 @@ namespace
 
     if (!g.haveTable || std::memcmp(wanted, g.held, sizeof wanted) != 0)
     {
+        static uint32_t s_tableLogs = 0;
+        if (s_tableLogs < 4)
+        {
+            ++s_tableLogs;
+            LOGI("display: table #%u [0]=%08X [128]=%08X [255]=%08X",
+                 s_tableLogs, wanted[0], wanted[128], wanted[255]);
+        }
         // Ten bits a channel down to eight. The alpha byte is unused.
         std::array<uint8_t, 256 * 4> bytes;
         for (uint32_t i = 0; i < 256; i++)

@@ -7,7 +7,7 @@
 
 namespace
 {
-    int g_streamCalls = 0, g_dispatchCalls = 0, g_failures = 0;
+    int g_streamCalls = 0, g_dispatchCalls = 0, g_updateCalls = 0, g_failures = 0;
 
     void Check(bool ok, const char* what)
     {
@@ -20,9 +20,11 @@ STUB(828D8DB8) STUB(821CE9B8) STUB(82192740) STUB(823105D0) STUB(823BD6A0)
 STUB(822BB940) STUB(8248FAF0) STUB(824B3DE8) STUB(821904F8) STUB(82190498) STUB(821BCF20)
 PPC_FUNC_IMPL(__imp__sub_824920E0) { (void)base; ++g_streamCalls; ctx.r3.u64 = 1; }
 PPC_FUNC_IMPL(__imp__sub_825B6668) { (void)base; ++g_dispatchCalls; ctx.r3.u64 = 0; }
+PPC_FUNC_IMPL(__imp__sub_82692058) { (void)ctx; (void)base; ++g_updateCalls; }
 
 PPC_FUNC(sub_824920E0);
 PPC_FUNC(sub_825B6668);
+PPC_FUNC(sub_82692058);
 
 static void KnownFunction(PPCContext&, uint8_t*) {}
 PPCFunc* FakeLookup(uint32_t address) { return address == 0x82100000u ? KnownFunction : nullptr; }
@@ -57,6 +59,17 @@ int main()
     Check(g_dispatchCalls == 1, "a known callback is dispatched");
     dispatch(0x825ADAD8u);
     Check(g_dispatchCalls == 1 && ctx.r3.u32 == 0x800700B6u, "an unmapped callback is refused");
+
+    auto update = [&](uint32_t vtbl, uint32_t fn) {
+        put32(0x300, vtbl);
+        if (vtbl == 0x80000400u) put32(0x400 + 100u, fn);
+        ctx.r3.u64 = 0x80000300u;
+        sub_82692058(ctx, base);
+    };
+    update(0x80000400u, 0);
+    Check(g_updateCalls == 0, "a null vtable[100] in 82692058 is refused");
+    update(0, 0);
+    Check(g_updateCalls == 0, "a null vtable in 82692058 is refused");
 
     return g_failures != 0;
 }

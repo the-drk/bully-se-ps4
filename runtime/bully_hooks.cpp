@@ -106,6 +106,34 @@ PPC_FUNC(sub_824920E0)
     __imp__sub_824920E0(ctx, base);
 }
 
+PPC_FUNC_IMPL(__imp__sub_82692058);
+
+PPC_FUNC(sub_82692058)
+{
+    const uint32_t obj = ctx.r3.u32;
+    if (obj >= 0x80000000u && obj < 0xC0000000u)
+    {
+        const uint32_t vtbl = *reinterpret_cast<const be32*>(base + obj);
+        if (vtbl >= 0x80000000u && vtbl < 0xC0000000u)
+        {
+            const uint32_t fn = *reinterpret_cast<const be32*>(base + vtbl + 100u);
+            if (fn >= 0x82000000u && fn < 0x83160000u && PPC_LOOKUP_FUNC(base, fn) != nullptr)
+            {
+                __imp__sub_82692058(ctx, base);
+                return;
+            }
+            static std::atomic<uint32_t> s_badCnt{0};
+            if (s_badCnt.fetch_add(1, std::memory_order_relaxed) < 8)
+                LOGW("bad vcall 82692058: lr=%08X obj=%08X vtbl=%08X fn=%08X",
+                     uint32_t(ctx.lr), obj, vtbl, fn);
+            return;
+        }
+    }
+    static std::atomic<uint32_t> s_badObj{0};
+    if (s_badObj.fetch_add(1, std::memory_order_relaxed) < 8)
+        LOGW("bad obj 82692058: lr=%08X obj=%08X", uint32_t(ctx.lr), obj);
+}
+
 PPC_FUNC(sub_825B6668)
 {
     const uint32_t table = ctx.r3.u32;

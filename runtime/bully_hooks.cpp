@@ -149,6 +149,25 @@ PPC_FUNC(sub_82197938)
     __imp__sub_82197938(ctx, base);
 }
 
+PPC_FUNC_IMPL(__imp__sub_822DB888);
+
+PPC_FUNC(sub_822DB888)
+{
+    thread_local uint32_t t_depth = 0;
+    if (t_depth >= 16)
+    {
+        static std::atomic<uint32_t> s_recCnt{0};
+        if (s_recCnt.fetch_add(1, std::memory_order_relaxed) < 8)
+            LOGW("stream recursion 822DB888: depth=%u id=%u lr=%08X",
+                 t_depth, ctx.r4.u32, uint32_t(ctx.lr));
+        ctx.r3.u64 = 0;
+        return;
+    }
+    ++t_depth;
+    __imp__sub_822DB888(ctx, base);
+    --t_depth;
+}
+
 PPC_FUNC(sub_825B6668)
 {
     const uint32_t table = ctx.r3.u32;

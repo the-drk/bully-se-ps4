@@ -17,6 +17,9 @@
 #include "../image_move.h"
 #include "../log.h"
 #include "../ps4/boot_progress.h"
+#if defined(__PS4__) && defined(BULLY_TITLE)
+extern "C" void ps4_dump_thread_stacks(const char* path, const char* reason);
+#endif
 #include "../platform.h"
 #include "../away.h"
 #ifdef MW2_ANDROID
@@ -347,6 +350,14 @@ namespace
                  quiet, (unsigned long long)shown, Seconds(), (unsigned long long)(swaps - swapsThen),
                  (unsigned long long)swaps, consumer, asked, built, building, (unsigned long long)newest,
                  presenter, (unsigned long long)presenterMs);
+#if defined(__PS4__) && defined(BULLY_TITLE)
+            static bool s_dumpedStall = false;
+            if (!s_dumpedStall)
+            {
+                s_dumpedStall = true;
+                ps4_dump_thread_stacks("/data/bully-se-ps4/stall-stacks.txt", "frame stall");
+            }
+#endif
         }
     }
 }

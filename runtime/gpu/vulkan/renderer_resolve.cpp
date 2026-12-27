@@ -662,6 +662,13 @@ void vk::renderer::Resolve(const gpu::RegisterFile& r)
             !MakeResolveImage(into, imageWidth, imageHeight, from->scale, from->format, true, firstThisFrame,
                               direct))
         {
+#if defined(BULLY_TITLE)
+            static uint32_t s_dskip = 0;
+            if (s_dskip++ < 4)
+                LOGW("resolve-diag depth skip: dst=%08X rect=(%d,%d %ux%u) src=%ux%u surf=%ux%u wh=%ux%u direct=%d",
+                     destination, rect.offset.x, rect.offset.y, rect.extent.width, rect.extent.height,
+                     from->width, from->height, destPitch.Pitch(), destPitch.Height(), width, height, direct ? 1 : 0);
+#endif
             Skip("depth resolve destination image");
             SubmitIfFilling();
             return;
@@ -830,10 +837,27 @@ void vk::renderer::Resolve(const gpu::RegisterFile& r)
         !MakeResolveImage(into, surfaceWidth, surfaceHeight, source->scale, source->format, false,
                           firstThisFrame))
     {
+#if defined(BULLY_TITLE)
+        static uint32_t s_cskip = 0;
+        if (s_cskip++ < 4)
+            LOGW("resolve-diag colour skip: dst=%08X rect=(%d,%d %ux%u) src=%ux%u surf=%ux%u wh=%ux%u",
+                 destination, rect.offset.x, rect.offset.y, rect.extent.width, rect.extent.height,
+                 source->width, source->height, surfaceWidth, surfaceHeight, width, height);
+#endif
         Skip("resolve destination image");
         SubmitIfFilling();
         return;
     }
+#if defined(BULLY_TITLE)
+    if (surfaceWidth >= 1280 && surfaceHeight >= 720 && (width < 1280 || height < 720))
+    {
+        static uint32_t s_sub = 0;
+        if (s_sub++ < 8)
+            LOGW("resolve-diag colour subrect: dst=%08X rect=(%d,%d %ux%u) src=%ux%u (x%u/%u) surf=%ux%u wh=%ux%u",
+                 destination, rect.offset.x, rect.offset.y, rect.extent.width, rect.extent.height,
+                 source->width, source->height, across, down, surfaceWidth, surfaceHeight, width, height);
+    }
+#endif
     into.writtenFrame = g.frames;
     into.from = sourceKey;
     // After the draws that sampled this copy's last contents.

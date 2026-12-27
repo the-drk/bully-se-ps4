@@ -13,6 +13,7 @@
 //   renderer_libraries.cpp    shaders compiled at load as pipeline libraries, and linking
 //   renderer_diagnostics.cpp  the switches that look at a frame, and the report
 #include "renderer.h"
+#include "../../log.h"
 #include "../../diagnostics.h"
 #include "bindings.h"
 #include "texture_cache.h"

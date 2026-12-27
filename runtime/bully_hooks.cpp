@@ -249,6 +249,44 @@ PPC_FUNC(sub_823D0D88)
     ctx.r3.u64 = 0;
 }
 
+PPC_FUNC_IMPL(__imp__sub_826C3F80);
+
+PPC_FUNC(sub_826C3F80)
+{
+    const uint32_t obj = ctx.r3.u32;
+    const uint32_t mode = ctx.r4.u32;
+    if (mode != 1 && mode != 2 && obj >= 0x80000000u && obj < 0xC0000000u)
+    {
+        const uint32_t p1 = *reinterpret_cast<const be32*>(base + obj + 12);
+        if (p1 >= 0x80000000u && p1 < 0xC0000000u)
+        {
+            const uint32_t p2 = *reinterpret_cast<const be32*>(base + p1 + 8);
+            const uint32_t p3 = *reinterpret_cast<const be32*>(base + p1 + 12);
+            if (p2 != 0 && p3 >= 0x80000000u && p3 < 0xC0000000u)
+            {
+                const uint32_t target = *reinterpret_cast<const be32*>(base + p3 + 40);
+                if (target >= 0x80000000u && target < 0xC0000000u)
+                {
+                    const uint32_t vt = *reinterpret_cast<const be32*>(base + target + 0);
+                    const uint32_t fn = (vt >= 0x80000000u && vt < 0xC0000000u)
+                                            ? uint32_t(*reinterpret_cast<const be32*>(base + vt + 4))
+                                            : 0u;
+                    if (fn < 0x82000000u || fn >= 0x83000000u)
+                    {
+                        static std::atomic<uint32_t> s_badFn{0};
+                        if (s_badFn.fetch_add(1, std::memory_order_relaxed) < 8)
+                            LOGW("bad vtbl 826C3F80: lr=%08X obj=%08X target=%08X vt=%08X fn=%08X",
+                                 uint32_t(ctx.lr), obj, target, vt, fn);
+                        ctx.r3.u64 = 0;
+                        return;
+                    }
+                }
+            }
+        }
+    }
+    __imp__sub_826C3F80(ctx, base);
+}
+
 PPC_FUNC_IMPL(__imp__sub_8258F5B8);
 
 namespace

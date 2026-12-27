@@ -758,7 +758,15 @@ void vk::renderer::detail::DrawInSlot(const gpu::RegisterFile& r, const DrawCall
                                     : std::chrono::steady_clock::time_point{};
 
     const VkPrimitiveTopology topology = TopologyFor(call.primitive);
-    if (topology == VK_PRIMITIVE_TOPOLOGY_MAX_ENUM) { Skip("primitive type"); return; }
+    if (topology == VK_PRIMITIVE_TOPOLOGY_MAX_ENUM)
+    {
+        static std::atomic<uint32_t> s_primLogs{0};
+        if (s_primLogs.fetch_add(1, std::memory_order_relaxed) < 8)
+            LOGW("renderer: unsupported primitive type=%u (verts=%u indices=%u)",
+                 call.primitive, call.vertexCount, call.indexCount);
+        Skip("primitive type");
+        return;
+    }
 
     gpu::detail::SetCurrentDrawStage("Draw_ShaderFor");
     const Shader* vertex = ShaderFor(shader::Type::Vertex, call.vertexHash,

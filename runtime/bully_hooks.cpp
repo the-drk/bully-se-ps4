@@ -134,6 +134,21 @@ PPC_FUNC(sub_82692058)
         LOGW("bad obj 82692058: lr=%08X obj=%08X", uint32_t(ctx.lr), obj);
 }
 
+PPC_FUNC_IMPL(__imp__sub_82197938);
+
+PPC_FUNC(sub_82197938)
+{
+    const uint32_t obj = ctx.r3.u32;
+    if (obj < 0x80000000u || obj >= 0xC0000000u)
+    {
+        static std::atomic<uint32_t> s_badObj{0};
+        if (s_badObj.fetch_add(1, std::memory_order_relaxed) < 8)
+            LOGW("bad obj 82197938: lr=%08X obj=%08X", uint32_t(ctx.lr), obj);
+        return;
+    }
+    __imp__sub_82197938(ctx, base);
+}
+
 PPC_FUNC(sub_825B6668)
 {
     const uint32_t table = ctx.r3.u32;

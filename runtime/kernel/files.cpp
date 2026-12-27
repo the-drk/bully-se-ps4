@@ -975,6 +975,10 @@ PPC_FUNC(__imp__NtReadFile)
         // kernel fails a read into it where a copy faults and carries on.
         if (!file->entry && !EnsureOpen(file.get()))
         {
+            static std::atomic<uint32_t> s_reopenFail{0};
+            if (s_reopenFail.fetch_add(1, std::memory_order_relaxed) < 16)
+                LOGW("EnsureOpen failed: %s (errno=%d pos=%llu len=%u)",
+                     file->path.c_str(), errno, (unsigned long long)file->position, length);
             if (iosb) { iosb->status = X_STATUS_INVALID_PARAMETER; iosb->information = 0; }
             if (event) event->Set();
             return;

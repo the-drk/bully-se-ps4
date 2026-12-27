@@ -1670,6 +1670,24 @@ void vk::renderer::detail::DrawInSlot(const gpu::RegisterFile& r, const DrawCall
             ndc[1] = (rowsDoubled ? 4.0f : 2.0f) / float(g.currentHeight);
             ndc[2] = -1.0f;
             ndc[3] = -1.0f;
+            if ((r[gpu::PA_SC_WINDOW_SCISSOR_TL] & 0x80000000u) == 0)
+            {
+                const uint32_t win = r[gpu::PA_SC_WINDOW_OFFSET];
+                if (win)
+                {
+                    const int32_t ox = gpu::WindowOffsetX(win);
+                    const int32_t oy = gpu::WindowOffsetY(win);
+#if defined(BULLY_TITLE)
+                    static uint32_t s_pxWinLog = 0;
+                    if (s_pxWinLog++ < 4)
+                        LOGI("draw-diag pre-xform win: reg=%08X (%d,%d) tl=%08X br=%08X pitch=%u h=%u",
+                             win, ox, oy, r[gpu::PA_SC_WINDOW_SCISSOR_TL], r[gpu::PA_SC_WINDOW_SCISSOR_BR],
+                             surface.Pitch(), g.currentHeight);
+#endif
+                    ndc[2] += float(ox) * ndc[0];
+                    ndc[3] += float(oy) * ndc[1];
+                }
+            }
             viewport.x = 0.0f;
             viewport.y = 0.0f;
             viewport.width = float(g.currentWidth);

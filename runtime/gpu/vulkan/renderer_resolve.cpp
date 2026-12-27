@@ -709,16 +709,21 @@ void vk::renderer::Resolve(const gpu::RegisterFile& r)
 #if defined(BULLY_TITLE)
         if (tiled)
         {
-            static uint32_t s_dtile = 0;
-            if (s_dtile++ < 8)
-                LOGI("resolve-diag depth tiled: dst=%08X->%08X srcAt=(%d,%d) dstAt=(%u,%u) %ux%u win=%08X tl=%08X src=%ux%u surf=%ux%u",
+            static uint32_t s_dtileMask = 0;
+            const uint32_t bit = 1u << ((destX > 0 ? 1u : 0u) | (destY > 0 ? 2u : 0u));
+            if ((s_dtileMask & bit) == 0)
+            {
+                s_dtileMask |= bit;
+                LOGI("resolve-diag depth tile[%u%u]: dst=%08X->%08X srcAt=(%d,%d) dstAt=(%u,%u) %ux%u win=%08X tl=%08X src=%ux%u surf=%ux%u",
+                     destX > 0 ? 1u : 0u, destY > 0 ? 1u : 0u,
                      destination, surfaceBase, srcAt.x, srcAt.y, destX, destY, width, height,
                      winReg, rawTL.value, from->width, from->height, imageWidth, imageHeight);
+            }
         }
 #endif
         width = std::min(width, into.width > destX ? into.width - destX : 0u);
         height = std::min(height, into.height > destY ? into.height - destY : 0u);
-        const bool keep = into.writtenFrame == g.frames;
+        const bool keep = into.writtenFrame == g.frames || (tiled && into.writtenFrame != 0);
         into.writtenFrame = g.frames;
         // The second cascade keeps the first: it comes out of the layout the
         // first left it in rather than out of UNDEFINED, which may discard.
@@ -802,7 +807,8 @@ void vk::renderer::Resolve(const gpu::RegisterFile& r)
             DumpResolve(into, surfaceBase, { depthInfo.BaseTile(), surface.Pitch(), 0, surface.MsaaSamples(), true, 0 });
         ClearAfterResolve(r, control);
         PassTimesMark("clears after a resolve");
-        if (!SubmitIfFilling()) Skip("frame submission failed");
+        const bool partialTile = tiled && (destX + width < into.width || destY + height < into.height);
+        if (!partialTile && !SubmitIfFilling()) Skip("frame submission failed");
         return;
     }
 
@@ -905,20 +911,26 @@ void vk::renderer::Resolve(const gpu::RegisterFile& r)
 #if defined(BULLY_TITLE)
     if (tiled)
     {
-        static uint32_t s_ctile = 0;
-        if (s_ctile++ < 8)
-            LOGI("resolve-diag colour tiled: dst=%08X->%08X srcAt=(%d,%d) dstAt=(%u,%u) %ux%u win=%08X tl=%08X src=%ux%u (x%u/%u) surf=%ux%u first=%d",
+        static uint32_t s_ctileMask = 0;
+        const uint32_t bit = 1u << ((destX > 0 ? 1u : 0u) | (destY > 0 ? 2u : 0u));
+        if ((s_ctileMask & bit) == 0)
+        {
+            s_ctileMask |= bit;
+            LOGI("resolve-diag colour tile[%u%u]: dst=%08X->%08X srcAt=(%d,%d) dstAt=(%u,%u) %ux%u win=%08X tl=%08X src=%ux%u (x%u/%u) surf=%ux%u first=%d",
+                 destX > 0 ? 1u : 0u, destY > 0 ? 1u : 0u,
                  destination, destBase, srcAt.x, srcAt.y, destX, destY, width, height,
                  winReg, rawTL.value, source->width, source->height, across, down, surfaceWidth, surfaceHeight,
                  firstThisFrame ? 1 : 0);
+        }
     }
 #endif
+    const bool keepPrior = !firstThisFrame || (tiled && into.writtenFrame != 0);
     into.writtenFrame = g.frames;
     into.from = sourceKey;
     // After the draws that sampled this copy's last contents; keep earlier
-    // predicated tiles resolved into the same image this frame.
-    const VkImageLayout before = firstThisFrame ? VK_IMAGE_LAYOUT_UNDEFINED
-                                                : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    // predicated tiles resolved into the same image.
+    const VkImageLayout before = keepPrior ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+                                           : VK_IMAGE_LAYOUT_UNDEFINED;
     RecordBarrier(into.image, VK_IMAGE_ASPECT_COLOR_BIT,
                   before, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                   0, VK_ACCESS_TRANSFER_WRITE_BIT, ReadStages(), VK_PIPELINE_STAGE_TRANSFER_BIT);
@@ -998,7 +1010,8 @@ void vk::renderer::Resolve(const gpu::RegisterFile& r)
     if (DumpingResolves()) DumpResolve(into, destBase, sourceKey);
     ClearAfterResolve(r, control);
     PassTimesMark("clears after a resolve");
-    if (!SubmitIfFilling()) Skip("frame submission failed");
+    const bool partialTile = tiled && (destX + width < into.width || destY + height < into.height);
+    if (!partialTile && !SubmitIfFilling()) Skip("frame submission failed");
 }
 
 #ifdef COD4_TITLE

@@ -513,23 +513,60 @@ PPC_FUNC_IMPL(__imp__sub_823BF780);
 
 PPC_FUNC(sub_823BF780)
 {
+    struct AllocFrame { uint32_t heap, size; };
+    thread_local AllocFrame t_frames[64];
     thread_local uint32_t t_allocDepth = 0;
-    if (t_allocDepth >= 14)
+
+    const uint32_t heap = ctx.r3.u32;
+    const uint32_t size = ctx.r4.u32;
+    uint32_t same = 0;
+    for (uint32_t i = 0; i < t_allocDepth && i < 64; ++i)
+        if (t_frames[i].heap == heap && t_frames[i].size == size)
+            ++same;
+
+    if (same == 1 || same == 13 || t_allocDepth >= 48)
+    {
+        static std::atomic<uint32_t> s_logCnt{0};
+        if (s_logCnt.fetch_add(1, std::memory_order_relaxed) < 12)
+        {
+            uint32_t hStart = 0, hEnd = 0, hUsed = 0, hTotal = 0;
+            if (heap >= 0x80000000u && heap < 0xBFFFFF00u)
+            {
+                hStart = *reinterpret_cast<const be32*>(base + heap + 4);
+                hEnd   = *reinterpret_cast<const be32*>(base + heap + 8);
+                hUsed  = *reinterpret_cast<const be32*>(base + heap + 144);
+                hTotal = *reinterpret_cast<const be32*>(base + heap + 148);
+            }
+            char trace[256];
+            int pos = std::snprintf(trace, sizeof trace, "stack:");
+            uint32_t sp = ctx.r1.u32;
+            for (int d = 0; d < 10 && sp >= 0x80000000u && sp < 0xC0000000u && pos < int(sizeof(trace)) - 12; ++d)
+            {
+                const uint32_t nextSp = *reinterpret_cast<const be32*>(base + sp);
+                if (nextSp <= sp || nextSp >= 0xC0000000u || nextSp - sp > 0x100000u) break;
+                const uint32_t ret = *reinterpret_cast<const be32*>(base + nextSp - 8u);
+                if (!ret) break;
+                pos += std::snprintf(trace + pos, sizeof(trace) - pos, " %08X", ret);
+                sp = nextSp;
+            }
+            LOGW("alloc retry 823BF780: depth=%u same=%u heap=%08X size=%u (0x%X) r5=%08X lr=%08X range=%08X..%08X used=%u total=%u %s",
+                 t_allocDepth, same, heap, size, size, ctx.r5.u32, uint32_t(ctx.lr),
+                 hStart, hEnd, hUsed, hTotal, trace);
+        }
+    }
+
+    if (same >= 14 || t_allocDepth >= 48)
     {
         static std::atomic<uint32_t> s_recCnt{0};
         if (s_recCnt.fetch_add(1, std::memory_order_relaxed) < 8)
-            LOGW("alloc recursion 823BF780: depth=%u heap=%08X size=%u (0x%X) r5=%08X lr=%08X",
-                 t_allocDepth, ctx.r3.u32, ctx.r4.u32, ctx.r4.u32, ctx.r5.u32, uint32_t(ctx.lr));
+            LOGW("alloc recursion cap 823BF780: depth=%u same=%u heap=%08X size=%u (0x%X) lr=%08X",
+                 t_allocDepth, same, heap, size, size, uint32_t(ctx.lr));
         ctx.r3.u64 = 0;
         return;
     }
-    if (t_allocDepth >= 12)
-    {
-        static std::atomic<uint32_t> s_warnCnt{0};
-        if (s_warnCnt.fetch_add(1, std::memory_order_relaxed) < 8)
-            LOGW("alloc retry 823BF780: depth=%u heap=%08X size=%u (0x%X) r5=%08X lr=%08X",
-                 t_allocDepth, ctx.r3.u32, ctx.r4.u32, ctx.r4.u32, ctx.r5.u32, uint32_t(ctx.lr));
-    }
+
+    if (t_allocDepth < 64)
+        t_frames[t_allocDepth] = { heap, size };
     ++t_allocDepth;
     __imp__sub_823BF780(ctx, base);
     --t_allocDepth;

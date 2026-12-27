@@ -294,6 +294,8 @@ PPC_FUNC(sub_8258F5B8)
             { 0x823C4F88u, 0xE0u },  { 0x826B7E38u, 0xE0u },  { 0x826BABD8u, 0x5A0u },
             { 0x826A2020u, 0x460u }, { 0x82696698u, 0x80u },  { 0x826B96D0u, 0x100u },
             { 0x8284E700u, 0xA0u },
+            // Queuing a read, and the XDK's ReadFile and GetOverlappedResult.
+            { 0x8258F478u, 0x140u }, { 0x828BCB08u, 0x140u }, { 0x828BD288u, 0xC0u },
         };
         for (const auto& c : kCode) DumpGuestWords(base, "code loader", c.at, c.size);
     }
@@ -335,6 +337,28 @@ PPC_FUNC(sub_8258EF60)
             DumpGuestWords(base, "CdStream channel", channel, 0x40u);
             DumpGuestWords(base, "CdStream globals", 0x830FB540u, 0x60u);
         }
+    }
+    // The thread marks the channel done when the read call returns. With the
+    // title's decompressing handle the data can still be on its way: the first
+    // lip file's loader found the previous script in the buffer. The request's
+    // OVERLAPPED stays STATUS_PENDING until the bytes are there.
+    const auto word = [&](uint32_t at) { return uint32_t(*reinterpret_cast<const be32*>(base + at)); };
+    const uint32_t* internal = reinterpret_cast<const uint32_t*>(base + channel + 0x20u);
+    const uint32_t atSync = word(channel + 0x20u);
+    while (__builtin_bswap32(__atomic_load_n(internal, __ATOMIC_ACQUIRE)) == 0x103u
+           && std::chrono::steady_clock::now() - start < std::chrono::seconds(10))
+        std::this_thread::sleep_for(std::chrono::microseconds(100));
+
+    static std::atomic<uint32_t> s_logged{0};
+    const uint32_t buffer = word(channel + 8u);
+    const uint32_t reads = g_readCount.load(std::memory_order_relaxed);
+    if (reads != 0 && buffer >= 0x80000000u && buffer < 0xC0000000u
+        && s_logged.fetch_add(1, std::memory_order_relaxed) < 80)
+    {
+        const StreamRead& r = g_reads[(reads - 1) % 16];
+        bully::Trace("cdsync #%u: sec=%u st=%08X ov=%08X->%08X bytes=%u data=%08X %08X %08X",
+             r.n, r.sector, word(channel + 0x10u), atSync, word(channel + 0x20u),
+             word(channel + 0x24u), word(buffer), word(buffer + 4u), word(buffer + 8u));
     }
     *reinterpret_cast<be32*>(base + channel + 0x18u) = 0u;
     ctx.r3.u64 = uint32_t(*reinterpret_cast<const be32*>(base + channel + 0x10u));

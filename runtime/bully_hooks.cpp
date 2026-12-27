@@ -209,8 +209,8 @@ PPC_FUNC(sub_8258F5B8)
     if (s_cdLogs.fetch_add(1, std::memory_order_relaxed) < 8)
     {
         const uint32_t w0 = (buf >= 0x80000000u && buf < 0xC0000000u)
-                                ? *reinterpret_cast<const be32*>(base + buf)
-                                : 0;
+                                ? uint32_t(*reinterpret_cast<const be32*>(base + buf))
+                                : 0u;
         LOGI("cdread 8258F5B8: lr=%08X ch=%u buf=%08X sec=%u cnt=%u ret=%u w0=%08X",
              lr, ch, buf, sector, count, ctx.r3.u32, w0);
     }

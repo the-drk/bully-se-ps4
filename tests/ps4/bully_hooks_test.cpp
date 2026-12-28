@@ -29,6 +29,7 @@ STUB(822BDF10)
 STUB(823BF780)
 STUB(826B7E38)
 STUB(826B96D0)
+STUB(8284E700)
 STUB(826B95D0)
 PPC_FUNC_IMPL(__imp__sub_824920E0) { (void)base; ++g_streamCalls; ctx.r3.u64 = 1; }
 PPC_FUNC_IMPL(__imp__sub_825B6668) { (void)base; ++g_dispatchCalls; ctx.r3.u64 = 0; }
@@ -44,6 +45,7 @@ PPC_FUNC(sub_82191478);
 PPC_FUNC(sub_8258EF60);
 PPC_FUNC(sub_826B7E38);
 PPC_FUNC(sub_826B96D0);
+PPC_FUNC(sub_8284E700);
 PPC_FUNC(sub_826B95D0);
 
 static void KnownFunction(PPCContext&, uint8_t*) {}
@@ -165,6 +167,18 @@ int main()
     sub_826B96D0(ctx, base);
     Check(uint32_t(*reinterpret_cast<be32*>(&memory[0x800])) == 15u,
           "valid link count fitting remaining bytes is preserved");
+    put32(0x700 + 8, 0x82B449E8u);   // NiMemStream::MemReadAndSwap
+    put32(0x700 + 24, 0x4000u);      // large remaining buffer
+    put32(0x800, 0x00002500u);       // BE=9472 (fits), swapped=0x00250000 (2.4M > 65536)
+    sub_826B96D0(ctx, base);
+    Check(uint32_t(*reinterpret_cast<be32*>(&memory[0x800])) == 0u,
+          "byte-swapped bogus link count under MemReadAndSwap is clamped to 0");
+    ctx.r1.u64 = 0x80000900u;
+    put32(0x900 - 64u, 0xDEADBEEFu); // stale stack slot r1+80
+    put32(0x700 + 20, 0x4000u);      // pos == sz (EOF)
+    sub_826B96D0(ctx, base);
+    Check(uint32_t(*reinterpret_cast<be32*>(&memory[0x900 - 64u])) == 0u,
+          "EOF pre-zeroes local count slot so stale stack garbage cannot loop");
 
     return g_failures != 0;
 }

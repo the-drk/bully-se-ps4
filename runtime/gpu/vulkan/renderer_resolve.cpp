@@ -562,7 +562,7 @@ namespace
     bool FrameTraceOn(uint64_t frame, bool trigger)
     {
         if (g_traceStartFrame == UINT64_MAX && trigger) g_traceStartFrame = frame;
-        if (g_traceStartFrame == UINT64_MAX || frame > g_traceStartFrame + 1 || g_traceLines >= 80)
+        if (g_traceStartFrame == UINT64_MAX || frame > g_traceStartFrame + 11 || g_traceLines >= 250)
             return false;
         ++g_traceLines;
         return true;
@@ -728,7 +728,7 @@ void vk::renderer::Resolve(const gpu::RegisterFile& r)
             return;
         }
 #if defined(BULLY_TITLE)
-        if (FrameTraceOn(g.frames, tiled && g.frames >= 1200 && winReg != 0))
+        if (FrameTraceOn(g.frames, tiled && g.frames >= 1200 && destX == 0 && destY == 0))
             bully::Trace("ft d f=%llu dst=%08X->%08X src=(%d,%d) da=(%u,%u) %ux%u sw=%ux%u p=%u win=%08X tl=%08X br=%08X clr=%u t=%d first=%d wf=%llu",
                          (unsigned long long)g.frames, destination, surfaceBase, srcAt.x, srcAt.y, destX, destY,
                          width, height, from->width, from->height, destPitch.Pitch(), winReg, rawTL.value, rawBR.value,
@@ -936,13 +936,19 @@ void vk::renderer::Resolve(const gpu::RegisterFile& r)
         SubmitIfFilling();
         return;
     }
+    const bool keepPrior = !firstThisFrame || (tiled && into.writtenFrame != UINT64_MAX);
 #if defined(BULLY_TITLE)
-    if (FrameTraceOn(g.frames, tiled && g.frames >= 1200 && winReg != 0))
-        bully::Trace("ft c f=%llu dst=%08X->%08X src=(%d,%d) da=(%u,%u) %ux%u sw=%ux%u(x%u/%u) p=%u win=%08X tl=%08X br=%08X clr=%u t=%d first=%d wf=%llu",
+    if (FrameTraceOn(g.frames, tiled && g.frames >= 1200 && destX == 0 && destY == 0))
+    {
+        auto ringIt = g.resolvedTo.find(ResolveKey(destBase, false));
+        const uint32_t newest = ringIt != g.resolvedTo.end() ? ringIt->second.newest : 99u;
+        bully::Trace("ft c f=%llu dst=%08X->%08X src=(%d,%d) da=(%u,%u) %ux%u sw=%ux%u(x%u/%u) s=%u cd=%llu p=%u win=%08X tl=%08X br=%08X clr=%u t=%d first=%d kp=%d n=%u wf=%llu",
                      (unsigned long long)g.frames, destination, destBase, srcAt.x, srcAt.y, destX, destY,
-                     width, height, source->width, source->height, across, down, destPitch.Pitch(), winReg,
+                     width, height, source->width, source->height, across, down, unsigned(source->samples),
+                     (unsigned long long)source->colourDrawsThisFrame, destPitch.Pitch(), winReg,
                      rawTL.value, rawBR.value, control.ClearsColor() ? 1u : 0u, tiled ? 1 : 0, firstThisFrame ? 1 : 0,
-                     (unsigned long long)into.writtenFrame);
+                     keepPrior ? 1 : 0, newest, (unsigned long long)into.writtenFrame);
+    }
     if (tiled)
     {
         static uint32_t s_ctileMask = 0;
@@ -959,7 +965,6 @@ void vk::renderer::Resolve(const gpu::RegisterFile& r)
         }
     }
 #endif
-    const bool keepPrior = !firstThisFrame || (tiled && into.writtenFrame != UINT64_MAX);
     into.writtenFrame = g.frames;
     into.from = sourceKey;
     // After the draws that sampled this copy's last contents; keep earlier
@@ -1098,9 +1103,15 @@ void vk::renderer::Swap(uint32_t frontBuffer, [[maybe_unused]] void (*deliver)(u
     if (!frame.image || frame.depth) return;
 #if defined(BULLY_TITLE)
     if (FrameTraceOn(g.frames, false))
-        bully::Trace("ft swap f=%llu front=%08X %ux%u wf=%llu newest=%u",
+    {
+        const ResolveRing& ring = found->second;
+        bully::Trace("ft swap f=%llu front=%08X %ux%u wf=%llu newest=%u c=[%llu,%llu,%llu]",
                      (unsigned long long)g.frames, frontBuffer & ~0xFFFu, frame.width, frame.height,
-                     (unsigned long long)frame.writtenFrame, found->second.newest);
+                     (unsigned long long)frame.writtenFrame, ring.newest,
+                     (unsigned long long)ring.copies[0].writtenFrame,
+                     (unsigned long long)ring.copies[1].writtenFrame,
+                     (unsigned long long)ring.copies[2].writtenFrame);
+    }
 #endif
     if (!g.recording && !BeginFrame()) return;
     EndPass();

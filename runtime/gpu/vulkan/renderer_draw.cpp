@@ -758,6 +758,15 @@ namespace vk::renderer::detail
         use.samples = use.paired ? half.usedSamples : use.lowestSamples;
         if (use.samples == 0 && (use.pitch << use.samples) != row)
         {
+#if defined(BULLY_TITLE)
+            static uint32_t s_clrLog = 0;
+            if (s_clrLog++ < 4)
+                LOGI("renderer: a 4x clear of pitch %u at tile %u is drawn into the 1x surface of"
+                     " pitch %u there (f=%llu win=%08X tl=%08X br=%08X pair=%d)",
+                     surface.Pitch(), colour.BaseTile(), use.pitch,
+                     (unsigned long long)g.frames, r[gpu::PA_SC_WINDOW_OFFSET],
+                     r[gpu::PA_SC_WINDOW_SCISSOR_TL], r[gpu::PA_SC_WINDOW_SCISSOR_BR], use.paired ? 1 : 0);
+#else
             static bool said = false;
             if (!said)
             {
@@ -765,6 +774,7 @@ namespace vk::renderer::detail
                 LOGI("renderer: a 4x clear of pitch %u at tile %u is drawn into the 1x surface of"
                      " pitch %u there", surface.Pitch(), colour.BaseTile(), use.pitch);
             }
+#endif
         }
         half = { draw, colour.BaseTile(), depthInfo.BaseTile(), format, surface.Pitch(),
                  surface.MsaaSamples(), use.pitch, use.samples };

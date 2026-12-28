@@ -197,6 +197,101 @@ PPC_FUNC(sub_822DB888)
     --t_depth;
 }
 
+namespace
+{
+    struct NifLoadCtx
+    {
+        uint32_t stream = 0;
+        uint32_t buf = 0;
+        uint32_t size = 0;
+        uint32_t mem = 0;
+    };
+    thread_local NifLoadCtx t_nif{};
+
+    void DumpNifContext(const uint8_t* base, const char* tag, uint32_t memStream)
+    {
+        const uint32_t mem = (memStream >= 0x80000000u && memStream < 0xC0000000u) ? memStream : t_nif.mem;
+        uint32_t buf = t_nif.buf, pos = 0, sz = t_nif.size;
+        if (mem >= 0x80000000u && mem < 0xBFFFFFE0u)
+        {
+            const uint32_t mb = *reinterpret_cast<const be32*>(base + mem + 16);
+            const uint32_t mp = *reinterpret_cast<const be32*>(base + mem + 20);
+            const uint32_t ms = *reinterpret_cast<const be32*>(base + mem + 24);
+            if (mb >= 0x80000000u && mb < 0xC0000000u) { buf = mb; pos = mp; sz = ms; }
+        }
+        LOGW("%s nif: id=%u stream=%08X mem=%08X buf=%08X pos=%u (0x%X) size=%u (0x%X)",
+             tag, t_streamId, t_nif.stream, mem, buf, pos, pos, sz, sz);
+        if (buf >= 0x80000000u && buf < 0xBFFFFFC0u && sz >= 32)
+        {
+            uint32_t h[8]{};
+            for (int i = 0; i < 8; ++i)
+                h[i] = *reinterpret_cast<const be32*>(base + buf + i * 4);
+            LOGW("%s hdr: %08X %08X %08X %08X %08X %08X %08X %08X",
+                 tag, h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7]);
+            if (pos + 16 <= sz && buf + pos >= 0x80000000u && buf + pos < 0xBFFFFFE0u)
+            {
+                const uint32_t back = pos >= 16 ? 16u : pos;
+                const uint32_t at = buf + pos - back;
+                uint32_t p[8]{};
+                for (int i = 0; i < 8; ++i)
+                    p[i] = *reinterpret_cast<const be32*>(base + at + i * 4);
+                LOGW("%s cur(-%u): %08X %08X %08X %08X %08X %08X %08X %08X",
+                     tag, back, p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7]);
+            }
+        }
+    }
+}
+
+PPC_FUNC_IMPL(__imp__sub_826B7E38);
+
+PPC_FUNC(sub_826B7E38)
+{
+    const NifLoadCtx outer = t_nif;
+    t_nif = { ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, 0 };
+    __imp__sub_826B7E38(ctx, base);
+    t_nif = outer;
+}
+
+PPC_FUNC_IMPL(__imp__sub_826B95D0);
+
+// NiStream::LoadLinkID. When called from NiPixelData::LoadBinary (0x826A36C4),
+// the next dword read is m_uiMipmapLevels, which indexes three 16-entry stack
+// arrays with no bounds check; a corrupt/desynced NIF smashes NiMemStream::m_pfnRead.
+PPC_FUNC(sub_826B95D0)
+{
+    const uint32_t lr = uint32_t(ctx.lr);
+    const uint32_t stream = ctx.r3.u32;
+    if (stream >= 0x80000000u && stream < 0xBFFFFE00u)
+        t_nif.mem = *reinterpret_cast<const be32*>(base + stream + 392);
+    __imp__sub_826B95D0(ctx, base);
+    if (lr == 0x826A36C4u && stream >= 0x80000000u && stream < 0xBFFFFE00u)
+    {
+        const uint32_t mem = *reinterpret_cast<const be32*>(base + stream + 392);
+        if (mem >= 0x80000000u && mem < 0xBFFFFFE0u)
+        {
+            const uint32_t buf = *reinterpret_cast<const be32*>(base + mem + 16);
+            const uint32_t pos = *reinterpret_cast<const be32*>(base + mem + 20);
+            const uint32_t sz  = *reinterpret_cast<const be32*>(base + mem + 24);
+            if (buf >= 0x80000000u && pos + 8 <= sz && buf + pos < 0xBFFFFFE0u)
+            {
+                const uint32_t mips = *reinterpret_cast<const be32*>(base + buf + pos);
+                if (mips > 16u)
+                {
+                    static std::atomic<uint32_t> s_badMips{0};
+                    if (s_badMips.fetch_add(1, std::memory_order_relaxed) < 8)
+                    {
+                        LOGW("bad mips 826A3698: mips=%u (0x%X) stride=%u",
+                             mips, mips, uint32_t(*reinterpret_cast<const be32*>(base + buf + pos + 4)));
+                        DumpNifContext(base, "bad mips", mem);
+                    }
+                    // Skip the unbounded 16-entry stack loop and prevent stack smash.
+                    *reinterpret_cast<be32*>(base + buf + pos) = 0u;
+                }
+            }
+        }
+    }
+}
+
 PPC_FUNC_IMPL(__imp__sub_82191478);
 
 PPC_FUNC(sub_82191478)
@@ -211,8 +306,11 @@ PPC_FUNC(sub_82191478)
         {
             static std::atomic<uint32_t> s_badStr{0};
             if (s_badStr.fetch_add(1, std::memory_order_relaxed) < 8)
+            {
                 LOGW("bad str 82191478: lr=%08X dst=%08X src=%08X str=%08X",
                      uint32_t(ctx.lr), dst, src, str);
+                DumpNifContext(base, "bad str", 0);
+            }
             return;
         }
         __imp__sub_82191478(ctx, base);
@@ -220,8 +318,11 @@ PPC_FUNC(sub_82191478)
     }
     static std::atomic<uint32_t> s_badArg{0};
     if (s_badArg.fetch_add(1, std::memory_order_relaxed) < 8)
+    {
         LOGW("bad arg 82191478: lr=%08X dst=%08X src=%08X",
              uint32_t(ctx.lr), dst, src);
+        DumpNifContext(base, "bad arg", 0);
+    }
 }
 
 PPC_FUNC_IMPL(__imp__sub_823D0D88);

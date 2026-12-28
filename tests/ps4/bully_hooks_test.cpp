@@ -27,6 +27,8 @@ STUB(823D0D88)
 STUB(826C3F80)
 STUB(822BDF10)
 STUB(823BF780)
+STUB(826B7E38)
+STUB(826B95D0)
 PPC_FUNC_IMPL(__imp__sub_824920E0) { (void)base; ++g_streamCalls; ctx.r3.u64 = 1; }
 PPC_FUNC_IMPL(__imp__sub_825B6668) { (void)base; ++g_dispatchCalls; ctx.r3.u64 = 0; }
 PPC_FUNC_IMPL(__imp__sub_82692058) { (void)ctx; (void)base; ++g_updateCalls; }
@@ -39,6 +41,8 @@ PPC_FUNC(sub_82692058);
 PPC_FUNC(sub_82197938);
 PPC_FUNC(sub_82191478);
 PPC_FUNC(sub_8258EF60);
+PPC_FUNC(sub_826B7E38);
+PPC_FUNC(sub_826B95D0);
 
 static void KnownFunction(PPCContext&, uint8_t*) {}
 PPCFunc* FakeLookup(uint32_t address) { return address == 0x82100000u ? KnownFunction : nullptr; }
@@ -124,6 +128,23 @@ int main()
     Check(ctx.r3.u32 == 0xFE, "sync returns the status once the count clears");
     Check(uint32_t(*sword(kChannel + 0x18)) == 0 && uint32_t(*sword(kChannel + 0x1C)) == 0,
           "sync leaves no waiter behind");
+
+    // NiStream::LoadLinkID guard when called from NiPixelData::LoadBinary (0x826A36C4).
+    put32(0x600 + 392, 0x80000700u); // stream->mem
+    put32(0x700 + 16,  0x80000800u); // mem->buf
+    put32(0x700 + 20,  0);           // mem->pos
+    put32(0x700 + 24,  64);          // mem->size
+    put32(0x800, 200);               // bogus m_uiMipmapLevels
+    put32(0x804, 4);                 // stride
+    ctx.r3.u64 = 0x80000600u;
+    ctx.lr = 0x826A36C4u;
+    sub_826B95D0(ctx, base);
+    Check(uint32_t(*reinterpret_cast<be32*>(&memory[0x800])) == 0u,
+          "corrupt m_uiMipmapLevels > 16 is clamped to 0");
+    put32(0x800, 10);                // valid m_uiMipmapLevels
+    sub_826B95D0(ctx, base);
+    Check(uint32_t(*reinterpret_cast<be32*>(&memory[0x800])) == 10u,
+          "valid m_uiMipmapLevels <= 16 is preserved");
 
     return g_failures != 0;
 }

@@ -21,6 +21,10 @@
 #include <utility>
 #include <vector>
 
+#if defined(BULLY_TITLE)
+#include "../../bully_trace.h"
+#endif
+
 #ifdef MW2_HAVE_VULKAN
 
 namespace vk::renderer::detail
@@ -549,6 +553,23 @@ namespace vk::renderer::detail
 
 using namespace vk::renderer::detail;
 
+#if defined(BULLY_TITLE)
+namespace
+{
+    uint64_t g_traceStartFrame = UINT64_MAX;
+    uint32_t g_traceLines = 0;
+
+    bool FrameTraceOn(uint64_t frame, bool trigger)
+    {
+        if (g_traceStartFrame == UINT64_MAX && trigger) g_traceStartFrame = frame;
+        if (g_traceStartFrame == UINT64_MAX || frame > g_traceStartFrame + 1 || g_traceLines >= 80)
+            return false;
+        ++g_traceLines;
+        return true;
+    }
+}
+#endif
+
 void vk::renderer::Resolve(const gpu::RegisterFile& r)
 {
     Stopwatch watch(g.resolveNanoseconds);
@@ -707,23 +728,30 @@ void vk::renderer::Resolve(const gpu::RegisterFile& r)
             return;
         }
 #if defined(BULLY_TITLE)
+        if (FrameTraceOn(g.frames, tiled && g.frames >= 1200 && winReg != 0))
+            bully::Trace("ft d f=%llu dst=%08X->%08X src=(%d,%d) da=(%u,%u) %ux%u sw=%ux%u p=%u win=%08X tl=%08X br=%08X clr=%u t=%d first=%d wf=%llu",
+                         (unsigned long long)g.frames, destination, surfaceBase, srcAt.x, srcAt.y, destX, destY,
+                         width, height, from->width, from->height, destPitch.Pitch(), winReg, rawTL.value, rawBR.value,
+                         control.ClearsDepth() ? 1u : 0u, tiled ? 1 : 0, firstThisFrame ? 1 : 0,
+                         (unsigned long long)into.writtenFrame);
         if (tiled)
         {
             static uint32_t s_dtileMask = 0;
-            const uint32_t bit = 1u << ((destX > 0 ? 1u : 0u) | (destY > 0 ? 2u : 0u));
+            static constexpr const char* kQuad[4] = { "TL", "TR", "BL", "BR" };
+            const uint32_t idx = (destX > 0 ? 1u : 0u) | (destY > 0 ? 2u : 0u);
+            const uint32_t bit = 1u << idx;
             if ((s_dtileMask & bit) == 0)
             {
                 s_dtileMask |= bit;
-                LOGI("resolve-diag depth tile[%u%u]: dst=%08X->%08X srcAt=(%d,%d) dstAt=(%u,%u) %ux%u win=%08X tl=%08X src=%ux%u surf=%ux%u",
-                     destX > 0 ? 1u : 0u, destY > 0 ? 1u : 0u,
-                     destination, surfaceBase, srcAt.x, srcAt.y, destX, destY, width, height,
+                LOGI("resolve-diag depth %s: dst=%08X->%08X srcAt=(%d,%d) dstAt=(%u,%u) %ux%u win=%08X tl=%08X src=%ux%u surf=%ux%u",
+                     kQuad[idx], destination, surfaceBase, srcAt.x, srcAt.y, destX, destY, width, height,
                      winReg, rawTL.value, from->width, from->height, imageWidth, imageHeight);
             }
         }
 #endif
         width = std::min(width, into.width > destX ? into.width - destX : 0u);
         height = std::min(height, into.height > destY ? into.height - destY : 0u);
-        const bool keep = into.writtenFrame == g.frames || (tiled && into.writtenFrame != 0);
+        const bool keep = into.writtenFrame == g.frames || (tiled && into.writtenFrame != UINT64_MAX);
         into.writtenFrame = g.frames;
         // The second cascade keeps the first: it comes out of the layout the
         // first left it in rather than out of UNDEFINED, which may discard.
@@ -909,22 +937,29 @@ void vk::renderer::Resolve(const gpu::RegisterFile& r)
         return;
     }
 #if defined(BULLY_TITLE)
+    if (FrameTraceOn(g.frames, tiled && g.frames >= 1200 && winReg != 0))
+        bully::Trace("ft c f=%llu dst=%08X->%08X src=(%d,%d) da=(%u,%u) %ux%u sw=%ux%u(x%u/%u) p=%u win=%08X tl=%08X br=%08X clr=%u t=%d first=%d wf=%llu",
+                     (unsigned long long)g.frames, destination, destBase, srcAt.x, srcAt.y, destX, destY,
+                     width, height, source->width, source->height, across, down, destPitch.Pitch(), winReg,
+                     rawTL.value, rawBR.value, control.ClearsColor() ? 1u : 0u, tiled ? 1 : 0, firstThisFrame ? 1 : 0,
+                     (unsigned long long)into.writtenFrame);
     if (tiled)
     {
         static uint32_t s_ctileMask = 0;
-        const uint32_t bit = 1u << ((destX > 0 ? 1u : 0u) | (destY > 0 ? 2u : 0u));
+        static constexpr const char* kQuad[4] = { "TL", "TR", "BL", "BR" };
+        const uint32_t idx = (destX > 0 ? 1u : 0u) | (destY > 0 ? 2u : 0u);
+        const uint32_t bit = 1u << idx;
         if ((s_ctileMask & bit) == 0)
         {
             s_ctileMask |= bit;
-            LOGI("resolve-diag colour tile[%u%u]: dst=%08X->%08X srcAt=(%d,%d) dstAt=(%u,%u) %ux%u win=%08X tl=%08X src=%ux%u (x%u/%u) surf=%ux%u first=%d",
-                 destX > 0 ? 1u : 0u, destY > 0 ? 1u : 0u,
-                 destination, destBase, srcAt.x, srcAt.y, destX, destY, width, height,
+            LOGI("resolve-diag colour %s: dst=%08X->%08X srcAt=(%d,%d) dstAt=(%u,%u) %ux%u win=%08X tl=%08X src=%ux%u (x%u/%u) surf=%ux%u first=%d",
+                 kQuad[idx], destination, destBase, srcAt.x, srcAt.y, destX, destY, width, height,
                  winReg, rawTL.value, source->width, source->height, across, down, surfaceWidth, surfaceHeight,
                  firstThisFrame ? 1 : 0);
         }
     }
 #endif
-    const bool keepPrior = !firstThisFrame || (tiled && into.writtenFrame != 0);
+    const bool keepPrior = !firstThisFrame || (tiled && into.writtenFrame != UINT64_MAX);
     into.writtenFrame = g.frames;
     into.from = sourceKey;
     // After the draws that sampled this copy's last contents; keep earlier
@@ -1042,6 +1077,12 @@ void vk::renderer::Swap(uint32_t frontBuffer, [[maybe_unused]] void (*deliver)(u
     if (found == g.resolvedTo.end()) return;
     Resolved& frame = found->second.copies[found->second.newest];
     if (!frame.image || frame.depth) return;
+#if defined(BULLY_TITLE)
+    if (FrameTraceOn(g.frames, false))
+        bully::Trace("ft swap f=%llu front=%08X %ux%u wf=%llu newest=%u",
+                     (unsigned long long)g.frames, frontBuffer & ~0xFFFu, frame.width, frame.height,
+                     (unsigned long long)frame.writtenFrame, found->second.newest);
+#endif
     if (!g.recording && !BeginFrame()) return;
     EndPass();
     if (Target* source = FindTarget(frame.from)) source->presented++;

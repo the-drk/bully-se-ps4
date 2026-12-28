@@ -252,6 +252,51 @@ PPC_FUNC(sub_826B7E38)
     t_nif = outer;
 }
 
+PPC_FUNC_IMPL(__imp__sub_826B96D0);
+
+// NiStream::ReadMultipleLinkIDs. Reads a 32-bit link count and pushes that many
+// entries into m_kLinkIDs (growing 1->2->...->4M = 16 MB) with no EOF check.
+PPC_FUNC(sub_826B96D0)
+{
+    const uint32_t stream = ctx.r3.u32;
+    if (stream >= 0x80000000u && stream < 0xBFFFFE00u)
+    {
+        const uint32_t mem = *reinterpret_cast<const be32*>(base + stream + 392);
+        t_nif.mem = mem;
+        if (mem >= 0x80000000u && mem < 0xBFFFFFE0u)
+        {
+            const uint32_t buf = *reinterpret_cast<const be32*>(base + mem + 16);
+            const uint32_t pos = *reinterpret_cast<const be32*>(base + mem + 20);
+            const uint32_t sz  = *reinterpret_cast<const be32*>(base + mem + 24);
+            if (buf >= 0x80000000u && buf < 0xBFFFFFE0u && sz >= 4u &&
+                pos <= sz - 4u && pos < 0xBFFFFFE0u - buf)
+            {
+                const uint32_t count = *reinterpret_cast<const be32*>(base + buf + pos);
+                const uint32_t rem = sz - pos - 4u;
+                if (count > 65536u || uint64_t(count) * 4ull > rem)
+                {
+                    static std::atomic<uint32_t> s_badLinks{0};
+                    if (s_badLinks.fetch_add(1, std::memory_order_relaxed) < 8)
+                    {
+                        LOGW("bad links 826B96D0: id=%u count=%u (0x%X) rem=%u pos=%u sz=%u lr=%08X",
+                             t_streamId, count, count, rem, pos, sz, uint32_t(ctx.lr));
+                        DumpNifContext(base, "bad links", mem);
+                        const uint32_t total = g_readCount.load(std::memory_order_relaxed);
+                        for (uint32_t i = total > 4 ? total - 4 : 0; i < total; ++i)
+                        {
+                            const StreamRead& r = g_reads[i % 16];
+                            LOGW("  recent cdread #%u: sec=%u cnt=%u buf=%08X lr=%08X",
+                                 r.n, r.sector, r.count, r.buf, r.lr);
+                        }
+                    }
+                    *reinterpret_cast<be32*>(base + buf + pos) = 0u;
+                }
+            }
+        }
+    }
+    __imp__sub_826B96D0(ctx, base);
+}
+
 PPC_FUNC_IMPL(__imp__sub_826B95D0);
 
 // NiStream::LoadLinkID. When called from NiPixelData::LoadBinary (0x826A36C4),

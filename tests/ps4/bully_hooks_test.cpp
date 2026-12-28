@@ -28,6 +28,7 @@ STUB(826C3F80)
 STUB(822BDF10)
 STUB(823BF780)
 STUB(826B7E38)
+STUB(826B96D0)
 STUB(826B95D0)
 PPC_FUNC_IMPL(__imp__sub_824920E0) { (void)base; ++g_streamCalls; ctx.r3.u64 = 1; }
 PPC_FUNC_IMPL(__imp__sub_825B6668) { (void)base; ++g_dispatchCalls; ctx.r3.u64 = 0; }
@@ -42,6 +43,7 @@ PPC_FUNC(sub_82197938);
 PPC_FUNC(sub_82191478);
 PPC_FUNC(sub_8258EF60);
 PPC_FUNC(sub_826B7E38);
+PPC_FUNC(sub_826B96D0);
 PPC_FUNC(sub_826B95D0);
 
 static void KnownFunction(PPCContext&, uint8_t*) {}
@@ -145,6 +147,24 @@ int main()
     sub_826B95D0(ctx, base);
     Check(uint32_t(*reinterpret_cast<be32*>(&memory[0x800])) == 10u,
           "valid m_uiMipmapLevels <= 16 is preserved");
+
+    // NiStream::ReadMultipleLinkIDs guard (prevents unbounded m_kLinkIDs OOM).
+    put32(0x700 + 20, 0);            // mem->pos
+    put32(0x700 + 24, 64);           // mem->size (rem = 60 -> max 15 links)
+    put32(0x800, 4194304u);          // bogus count > 65536
+    ctx.r3.u64 = 0x80000600u;
+    ctx.lr = 0x826966C0u;
+    sub_826B96D0(ctx, base);
+    Check(uint32_t(*reinterpret_cast<be32*>(&memory[0x800])) == 0u,
+          "oversized link count > 65536 is clamped to 0");
+    put32(0x800, 16u);               // count * 4 = 64 > rem (60)
+    sub_826B96D0(ctx, base);
+    Check(uint32_t(*reinterpret_cast<be32*>(&memory[0x800])) == 0u,
+          "link count exceeding remaining bytes is clamped to 0");
+    put32(0x800, 15u);               // count * 4 = 60 == rem (60)
+    sub_826B96D0(ctx, base);
+    Check(uint32_t(*reinterpret_cast<be32*>(&memory[0x800])) == 15u,
+          "valid link count fitting remaining bytes is preserved");
 
     return g_failures != 0;
 }

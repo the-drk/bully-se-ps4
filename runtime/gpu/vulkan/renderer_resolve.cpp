@@ -973,8 +973,27 @@ void vk::renderer::Resolve(const gpu::RegisterFile& r)
     // sits, so a multisampled surface is resolved straight into it, and a
     // single-sampled one copied.
     const VkOffset2D dstAt{ int32_t(destX), int32_t(destY) };
-    if (source->samples != VK_SAMPLE_COUNT_1_BIT)
+    if (source->samples != VK_SAMPLE_COUNT_1_BIT && srcAt.x == dstAt.x && srcAt.y == dstAt.y)
         ResolveColourIntoAt(*source, srcAt, dstAt, width, height, into.image);
+    else if (source->samples != VK_SAMPLE_COUNT_1_BIT)
+    {
+        const VkImage sourceImage = BeginReadingColour(*source, srcAt, width, height);
+        if (sourceImage)
+        {
+            const VkImage intoImage = into.image;
+            VkImageCopy copy{};
+            copy.srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+            copy.srcOffset = Scaled(srcAt.x, srcAt.y, 0, source->scale);
+            copy.dstSubresource = copy.srcSubresource;
+            copy.dstOffset = Scaled(dstAt.x, dstAt.y, 0, source->scale);
+            copy.extent = { width * source->scale, height * source->scale, 1 };
+            Record([=](VkCommandBuffer command) {
+                vkCmdCopyImage(command, sourceImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                               intoImage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
+            });
+            EndReadingColour(*source);
+        }
+    }
     else
     {
         const VkImage sourceImage = BeginReadingColour(*source, srcAt, width, height);

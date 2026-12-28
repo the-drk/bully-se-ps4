@@ -743,15 +743,22 @@ namespace vk::renderer::detail
             return (pitch << samples) == row ||
                    (samples == 0 && surface.MsaaSamples() == 2 && pitch == surface.Pitch() * 2);
         };
-        for (const auto& [key, target] : g.targets)
-            if (!key.depth && key.baseTile == colour.BaseTile() && key.format == format &&
-                key.samples < use.lowestSamples && sameRow(key.pitch, key.samples) &&
-                key.scale == PassScale(r[gpu::RB_DEPTH_INFO], key.samples))
-            {
-                use.lowestPitch = key.pitch;
-                use.lowestSamples = key.samples;
-            }
-        use.paired = half.draw + 1 == draw && half.colourTile == colour.BaseTile() &&
+        const uint32_t clearScale = PassScale(r[gpu::RB_DEPTH_INFO], surface.MsaaSamples());
+        const bool ownTargetExists = g.targets.find(
+            { colour.BaseTile(), surface.Pitch(), format, surface.MsaaSamples(), false, clearScale }) !=
+            g.targets.end();
+        if (!ownTargetExists)
+        {
+            for (const auto& [key, target] : g.targets)
+                if (!key.depth && key.baseTile == colour.BaseTile() && key.format == format &&
+                    key.samples < use.lowestSamples && sameRow(key.pitch, key.samples) &&
+                    key.scale == PassScale(r[gpu::RB_DEPTH_INFO], key.samples))
+                {
+                    use.lowestPitch = key.pitch;
+                    use.lowestSamples = key.samples;
+                }
+        }
+        use.paired = !ownTargetExists && half.draw + 1 == draw && half.colourTile == colour.BaseTile() &&
                      half.depthTile == depthInfo.BaseTile() && half.format == format &&
                      half.samples < surface.MsaaSamples() && sameRow(half.pitch, half.samples);
         use.pitch = use.paired ? half.usedPitch : use.lowestPitch;

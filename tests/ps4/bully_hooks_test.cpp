@@ -27,7 +27,8 @@ STUB(823D0D88)
 STUB(826C3F80)
 STUB(822BDF10)
 STUB(823BF780)
-STUB(826B7E38)
+void (*g_insideNif)(PPCContext&, uint8_t*) = nullptr;
+PPC_FUNC_IMPL(__imp__sub_826B7E38) { if (g_insideNif) g_insideNif(ctx, base); }
 STUB(826B96D0)
 STUB(8284E700)
 STUB(826B95D0)
@@ -179,6 +180,27 @@ int main()
     sub_826B96D0(ctx, base);
     Check(uint32_t(*reinterpret_cast<be32*>(&memory[0x900 - 64u])) == 0u,
           "EOF pre-zeroes local count slot so stale stack garbage cannot loop");
+
+        // A garbage string index inside a NIF load zeroes the rest of the file.
+    {
+        constexpr uint32_t mem = 0x80008000u, buf = 0x80009000u, size = 64u, pos = 16u;
+        put32(0x8000u + 16, buf); put32(0x8000u + 20, pos); put32(0x8000u + 24, size);
+        for (uint32_t i = 0; i < size; ++i) memory[0x9000u + i] = 0xAB;
+        g_insideNif = [](PPCContext& c, uint8_t* b) {
+            PPCContext s = c;
+            s.r3.u64 = 0x80008000u; // stream; its NiMemStream pointer is at +392
+            sub_826B95D0(s, b);
+            s.r3.u64 = 0x80000100u; s.r4.u64 = 0x040D2504u;
+            sub_82191478(s, b);
+        };
+        put32(0x8000u + 392, mem);
+        PPCContext c{};
+        c.r3.u64 = 0x80008000u; c.r4.u64 = buf; c.r5.u64 = size;
+        sub_826B7E38(c, base);
+        g_insideNif = nullptr;
+        Check(memory[0x9000u + pos - 1] == 0xAB, "read part of the NIF kept");
+        Check(memory[0x9000u + pos] == 0 && memory[0x9000u + size - 1] == 0, "rest of the NIF zeroed");
+    }
 
     return g_failures != 0;
 }

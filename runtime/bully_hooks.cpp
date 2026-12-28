@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <vector>
 
 namespace bully
 {
@@ -242,6 +243,53 @@ namespace
     }
 }
 
+namespace
+{
+    // Was the buffer already wrong when it came off the disc, or did the
+    // parser lose its place in good data? Read the same sectors again and compare.
+    void CompareNifWithDisc(const uint8_t* base, uint32_t buf, uint32_t size)
+    {
+        const uint32_t total = g_readCount.load(std::memory_order_relaxed);
+        for (uint32_t back = 1; back <= 16 && back <= total; ++back)
+        {
+            const StreamRead r = g_reads[(total - back) % 16];
+            if (r.buf != buf) continue;
+            FILE* file = std::fopen("/data/bully-se-ps4/game/Stream/World.img", "rb");
+            if (!file) { LOGW("nif disc check: cannot open World.img"); return; }
+            const size_t want = size_t(r.count) * 2048u < size ? size_t(r.count) * 2048u : size;
+            std::vector<uint8_t> disc(want);
+            const bool read = fseeko(file, off_t(r.sector) * 2048, SEEK_SET) == 0 &&
+                              std::fread(disc.data(), 1, want, file) == want;
+            std::fclose(file);
+            if (!read) { LOGW("nif disc check: short read sec=%u", r.sector); return; }
+            size_t first = want, differ = 0;
+            for (size_t i = 0; i < want; ++i)
+                if (disc[i] != base[buf + i]) { if (first == want) first = i; ++differ; }
+            LOGW("nif disc check: sec=%u cnt=%u compared=%zu differ=%zu first=0x%zX",
+                 r.sector, r.count, want, differ, first);
+            return;
+        }
+        LOGW("nif disc check: no recent cdread filled buf=%08X", buf);
+    }
+
+    // A lost NIF parse ends in a 64 MB allocation and a write through null.
+    // Zero what is left of the file, so every later count and size reads as 0.
+    void AbandonNif(uint8_t* base)
+    {
+        const uint32_t mem = t_nif.mem, buf = t_nif.buf, size = t_nif.size;
+        if (mem < 0x80000000u || mem >= 0xBFFFFFE0u || buf < 0x80000000u || buf >= 0xC0000000u ||
+            size > 0x2000000u || size > 0xC0000000u - buf)
+            return;
+        // Only the in-memory stream of the load in progress.
+        if (uint32_t(*reinterpret_cast<const be32*>(base + mem + 16)) != buf) return;
+        const uint32_t pos = *reinterpret_cast<const be32*>(base + mem + 20);
+        if (pos >= size) return;
+        CompareNifWithDisc(base, buf, size);
+        std::memset(base + buf + pos, 0, size - pos);
+        LOGW("nif abandoned: id=%u at pos=%u of %u", t_streamId, pos, size);
+    }
+}
+
 PPC_FUNC_IMPL(__imp__sub_826B7E38);
 
 PPC_FUNC(sub_826B7E38)
@@ -388,6 +436,8 @@ PPC_FUNC(sub_826B95D0)
                     }
                     // Skip the unbounded 16-entry stack loop and prevent stack smash.
                     *reinterpret_cast<be32*>(base + buf + pos) = 0u;
+                    t_nif.mem = mem;
+                    AbandonNif(base);
                 }
             }
         }
@@ -425,6 +475,9 @@ PPC_FUNC(sub_82191478)
              uint32_t(ctx.lr), dst, src);
         DumpNifContext(base, "bad arg", 0);
     }
+    // An index past the string table, not a missing argument.
+    if (src != 0 && (src < 0x80000000u || src >= 0xC0000000u))
+        AbandonNif(base);
 }
 
 PPC_FUNC_IMPL(__imp__sub_823D0D88);

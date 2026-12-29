@@ -8,6 +8,7 @@
 #include "guest.h"
 #include "log.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
@@ -87,7 +88,8 @@ namespace
     // The latest disc requests, to say what filled a buffer a loader refuses.
     // Diagnostic only: a torn entry under contention does no harm.
     struct StreamRead { uint32_t n, sector, count, buf, lr; };
-    StreamRead g_reads[16];
+    constexpr uint32_t kReadRingSize = 64;
+    StreamRead g_reads[kReadRingSize];
     std::atomic<uint32_t> g_readCount{0};
     thread_local uint32_t t_streamId = 0; // the id 822DB888 is converting
 }
@@ -114,7 +116,7 @@ PPC_FUNC(sub_824920E0)
                 const uint32_t total = g_readCount.load(std::memory_order_relaxed);
                 for (uint32_t i = total > 16 ? total - 16 : 0; i < total; ++i)
                 {
-                    const StreamRead& r = g_reads[i % 16];
+                    const StreamRead& r = g_reads[i % kReadRingSize];
                     bully::Trace("  read #%u: sec=%u cnt=%u buf=%08X lr=%08X", r.n, r.sector, r.count, r.buf, r.lr);
                 }
                 for (uint32_t at = 0; at < 0x80u; at += 16)
@@ -206,10 +208,14 @@ namespace
         uint32_t buf = 0;
         uint32_t size = 0;
         uint32_t mem = 0;
-        uint64_t hash = 0;   // of the buffer as the load began
-        uint32_t reads = 0;  // cdreads made by then
+        uint64_t hash = 0;    // of the buffer as the load began
+        uint32_t reads = 0;   // cdreads made by then
+        uint32_t ntReads = 0; // NtReadFile calls made by then
+        bool snapped = false;
     };
     thread_local NifLoadCtx t_nif{};
+    thread_local uint32_t t_nifDepth = 0;
+    thread_local std::vector<uint8_t> t_nifSnap;
 
     void DumpNifContext(const uint8_t* base, const char* tag, uint32_t memStream)
     {
@@ -274,15 +280,75 @@ namespace
         if (uint32_t(*reinterpret_cast<const be32*>(base + mem + 16)) != buf) return;
         const uint32_t pos = *reinterpret_cast<const be32*>(base + mem + 20);
         if (pos >= size) return;
-        // Did the file change under the parser? And did a new read land in it?
+        // Did the file change under the parser? Check overlapping CdStream and NtReadFile calls.
         const uint64_t now = NifHash(base, buf, size);
+        const uint64_t bufStart = buf, bufEnd = uint64_t(buf) + size;
         const uint32_t total = g_readCount.load(std::memory_order_relaxed);
-        uint32_t readsSince = 0;
-        for (uint32_t i = t_nif.reads; i < total && i - t_nif.reads < 16; ++i)
-            if (g_reads[i % 16].buf == buf) ++readsSince;
-        LOGW("nif buffer check: id=%u start=%016llX now=%016llX changed=%d reads_into_it=%u",
+        const uint32_t cdSince = total - t_nif.reads;
+        uint32_t cdOverlap = 0;
+        const uint32_t cdScan = total > kReadRingSize ? total - kReadRingSize : 0;
+        for (uint32_t i = cdScan; i < total; ++i)
+        {
+            const StreamRead& r = g_reads[i % kReadRingSize];
+            const uint64_t rStart = r.buf;
+            const uint64_t rEnd = uint64_t(r.buf) + uint64_t(r.count) * 2048ull;
+            if (rStart < bufEnd && rEnd > bufStart)
+            {
+                ++cdOverlap;
+                if (cdOverlap <= 4)
+                    LOGW("  nif overlap cdread #%u: buf=%08X len=%u sec=%u lr=%08X",
+                         r.n, r.buf, r.count * 2048u, r.sector, r.lr);
+            }
+        }
+        const uint32_t ntTotal = bully::g_ntReadCount.load(std::memory_order_relaxed);
+        const uint32_t ntSince = ntTotal - t_nif.ntReads;
+        uint32_t ntOverlap = 0;
+        const uint32_t ntScan = ntTotal > bully::kNtReadRingSize ? ntTotal - bully::kNtReadRingSize : 0;
+        for (uint32_t i = ntScan; i < ntTotal; ++i)
+        {
+            const bully::NtReadEntry& nr = bully::g_ntReads[i % bully::kNtReadRingSize];
+            const uint64_t rStart = nr.buf;
+            const uint64_t rEnd = uint64_t(nr.buf) + uint64_t(nr.len);
+            if (rStart < bufEnd && rEnd > bufStart)
+            {
+                ++ntOverlap;
+                if (ntOverlap <= 4)
+                    LOGW("  nif overlap ntread #%u: buf=%08X len=%u off=%lld lr=%08X done=%u",
+                         nr.n, nr.buf, nr.len, (long long)nr.off, nr.lr, nr.done);
+            }
+        }
+        LOGW("nif buffer check: id=%u start=%016llX now=%016llX changed=%d cd_since=%u cd_ov=%u nt_since=%u nt_ov=%u",
              t_streamId, (unsigned long long)t_nif.hash, (unsigned long long)now,
-             t_nif.hash != now ? 1 : 0, readsSince);
+             t_nif.hash != now ? 1 : 0, cdSince, cdOverlap, ntSince, ntOverlap);
+        if (t_nif.hash != now && t_nif.snapped && t_nifSnap.size() >= size)
+        {
+            uint32_t firstOff = UINT32_MAX, lastOff = 0, changedBytes = 0;
+            for (uint32_t i = 0; i < size; ++i)
+            {
+                if (t_nifSnap[i] != base[buf + i])
+                {
+                    if (firstOff == UINT32_MAX) firstOff = i;
+                    lastOff = i;
+                    ++changedBytes;
+                }
+            }
+            if (firstOff != UINT32_MAX)
+            {
+                const uint32_t at = firstOff & ~3u;
+                const uint32_t nWords = std::min<uint32_t>(4u, (size - at) / 4u);
+                uint32_t oldW[4]{}, newW[4]{};
+                for (uint32_t w = 0; w < nWords; ++w)
+                {
+                    std::memcpy(&oldW[w], &t_nifSnap[at + w * 4u], 4);
+                    std::memcpy(&newW[w], base + buf + at + w * 4u, 4);
+                    oldW[w] = __builtin_bswap32(oldW[w]);
+                    newW[w] = __builtin_bswap32(newW[w]);
+                }
+                LOGW("nif diff: first=0x%X (%u) last=0x%X (%u) bytes=%u/%u old=[%08X %08X %08X %08X] new=[%08X %08X %08X %08X]",
+                     firstOff, firstOff, lastOff, lastOff, changedBytes, size,
+                     oldW[0], oldW[1], oldW[2], oldW[3], newW[0], newW[1], newW[2], newW[3]);
+            }
+        }
         std::memset(base + buf + pos, 0, size - pos);
         LOGW("nif abandoned: id=%u at pos=%u of %u", t_streamId, pos, size);
     }
@@ -295,12 +361,67 @@ PPC_FUNC(sub_826B7E38)
     const NifLoadCtx outer = t_nif;
     t_nif = { ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, 0 };
     t_nif.reads = g_readCount.load(std::memory_order_relaxed);
+    t_nif.ntReads = bully::g_ntReadCount.load(std::memory_order_relaxed);
     t_nif.hash = NifHash(base, t_nif.buf, t_nif.size);
+    if (t_nifDepth == 0 && t_nif.buf >= 0x80000000u && t_nif.buf < 0xC0000000u &&
+        t_nif.size <= 0x800000u && t_nif.size <= 0xC0000000u - t_nif.buf)
+    {
+        t_nifSnap.resize(t_nif.size);
+        std::memcpy(t_nifSnap.data(), base + t_nif.buf, t_nif.size);
+        t_nif.snapped = true;
+    }
+    ++t_nifDepth;
     // The same file should hash the same in every run.
     if (t_nif.size >= 0x400000u)
         LOGI("nif load: buf=%08X size=%u hash=%016llX", t_nif.buf, t_nif.size, (unsigned long long)t_nif.hash);
     __imp__sub_826B7E38(ctx, base);
+    --t_nifDepth;
     t_nif = outer;
+}
+
+PPC_FUNC_IMPL(__imp__sub_826B80E8);
+
+// NiStream::GetObjectFromLinkID. Indexes m_kLinkIDs[m_uiLoadIndex++] (+400/+412)
+// and then m_kObjects[linkId] (+300) with no bounds check; a desynced NIF hands
+// raw texture bytes (e.g. 0x3525352D) as linkId and faults on m_kObjects[linkId].
+PPC_FUNC(sub_826B80E8)
+{
+    static std::atomic<uint32_t> s_badLinkId{0};
+    const uint32_t stream = ctx.r3.u32;
+    if (stream < 0x80000000u || stream >= 0xBFFFFE00u)
+    {
+        ctx.r3.u64 = 0;
+        return;
+    }
+    const uint32_t linkBase = *reinterpret_cast<const be32*>(base + stream + 400);
+    const uint32_t linkCnt  = *reinterpret_cast<const be32*>(base + stream + 408);
+    const uint32_t idx      = *reinterpret_cast<const be32*>(base + stream + 412);
+    if (linkBase < 0x80000000u || linkBase >= 0xC0000000u ||
+        idx >= linkCnt || idx >= (0xC0000000u - linkBase) / 4u)
+    {
+        if (s_badLinkId.fetch_add(1, std::memory_order_relaxed) < 8)
+            LOGW("bad linkIdx 826B80E8: id=%u idx=%u/%u linkBase=%08X lr=%08X",
+                 t_streamId, idx, linkCnt, linkBase, uint32_t(ctx.lr));
+        ctx.r3.u64 = 0;
+        return;
+    }
+    const uint32_t linkId = *reinterpret_cast<const be32*>(base + linkBase + idx * 4u);
+    if (linkId != 0xFFFFFFFFu)
+    {
+        const uint32_t objBase = *reinterpret_cast<const be32*>(base + stream + 300);
+        const uint32_t objCnt  = *reinterpret_cast<const be32*>(base + stream + 308);
+        if (objBase < 0x80000000u || objBase >= 0xC0000000u ||
+            linkId >= objCnt || linkId >= (0xC0000000u - objBase) / 4u)
+        {
+            *reinterpret_cast<be32*>(base + stream + 412) = idx + 1u;
+            if (s_badLinkId.fetch_add(1, std::memory_order_relaxed) < 8)
+                LOGW("bad linkId 826B80E8: id=%u idx=%u/%u linkId=%08X objBase=%08X objCnt=%u lr=%08X",
+                     t_streamId, idx, linkCnt, linkId, objBase, objCnt, uint32_t(ctx.lr));
+            ctx.r3.u64 = 0;
+            return;
+        }
+    }
+    __imp__sub_826B80E8(ctx, base);
 }
 
 PPC_FUNC_IMPL(__imp__sub_826B96D0);
@@ -314,7 +435,7 @@ PPC_FUNC(sub_826B96D0)
         const uint32_t total = g_readCount.load(std::memory_order_relaxed);
         for (uint32_t i = total > 4 ? total - 4 : 0; i < total; ++i)
         {
-            const StreamRead& r = g_reads[i % 16];
+            const StreamRead& r = g_reads[i % kReadRingSize];
             LOGW("  recent cdread #%u: sec=%u cnt=%u buf=%08X lr=%08X",
                  r.n, r.sector, r.count, r.buf, r.lr);
         }
@@ -359,8 +480,9 @@ PPC_FUNC(sub_826B96D0)
                     *reinterpret_cast<be32*>(base + buf + pos) = 0u;
                 }
             }
-            else if (s_badLinks.fetch_add(1, std::memory_order_relaxed) < 8)
+            else if (fn != 0x82688ED8u && s_badLinks.fetch_add(1, std::memory_order_relaxed) < 8)
             {
+                // Ignore 0x82688ED8 (NiFile stream, where +16 is buffer size 0x8000, not a pointer).
                 LOGW("bad links 826B96D0 (eof/buf): id=%u fn=%08X buf=%08X pos=%u sz=%u lr=%08X",
                      t_streamId, fn, buf, pos, sz, uint32_t(ctx.lr));
                 DumpNifContext(base, "bad links", mem);
@@ -396,7 +518,7 @@ PPC_FUNC(sub_8284E700)
             const uint32_t total = g_readCount.load(std::memory_order_relaxed);
             for (uint32_t i = total > 4 ? total - 4 : 0; i < total; ++i)
             {
-                const StreamRead& r = g_reads[i % 16];
+                const StreamRead& r = g_reads[i % kReadRingSize];
                 LOGW("  recent cdread #%u: sec=%u cnt=%u buf=%08X lr=%08X",
                      r.n, r.sector, r.count, r.buf, r.lr);
             }
@@ -605,7 +727,7 @@ PPC_FUNC(sub_8258F5B8)
 
     static std::atomic<uint32_t> s_calls{0};
     const uint32_t n = s_calls.fetch_add(1, std::memory_order_relaxed);
-    g_reads[g_readCount.load(std::memory_order_relaxed) % 16] = { n, sector, count, buf, lr };
+    g_reads[g_readCount.load(std::memory_order_relaxed) % kReadRingSize] = { n, sector, count, buf, lr };
     g_readCount.fetch_add(1, std::memory_order_relaxed);
     if (n == 0)
     {
@@ -680,7 +802,7 @@ PPC_FUNC(sub_8258EF60)
     if (reads != 0 && buffer >= 0x80000000u && buffer < 0xC0000000u
         && s_logged.fetch_add(1, std::memory_order_relaxed) < 80)
     {
-        const StreamRead& r = g_reads[(reads - 1) % 16];
+        const StreamRead& r = g_reads[(reads - 1) % kReadRingSize];
         bully::Trace("cdsync #%u: sec=%u st=%08X ov=%08X->%08X bytes=%u data=%08X %08X %08X",
              r.n, r.sector, word(channel + 0x10u), atSync, word(channel + 0x20u),
              word(channel + 0x24u), word(buffer), word(buffer + 4u), word(buffer + 8u));

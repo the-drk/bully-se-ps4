@@ -29,6 +29,8 @@ STUB(822BDF10)
 STUB(823BF780)
 void (*g_insideNif)(PPCContext&, uint8_t*) = nullptr;
 PPC_FUNC_IMPL(__imp__sub_826B7E38) { if (g_insideNif) g_insideNif(ctx, base); }
+int g_getObjCalls = 0;
+PPC_FUNC_IMPL(__imp__sub_826B80E8) { (void)base; ++g_getObjCalls; ctx.r3.u64 = 0x12345678u; }
 STUB(826B96D0)
 STUB(8284E700)
 STUB(826B95D0)
@@ -45,6 +47,7 @@ PPC_FUNC(sub_82197938);
 PPC_FUNC(sub_82191478);
 PPC_FUNC(sub_8258EF60);
 PPC_FUNC(sub_826B7E38);
+PPC_FUNC(sub_826B80E8);
 PPC_FUNC(sub_826B96D0);
 PPC_FUNC(sub_8284E700);
 PPC_FUNC(sub_826B95D0);
@@ -181,12 +184,55 @@ int main()
     Check(uint32_t(*reinterpret_cast<be32*>(&memory[0x900 - 64u])) == 0u,
           "EOF pre-zeroes local count slot so stale stack garbage cannot loop");
 
-        // A garbage string index inside a NIF load zeroes the rest of the file.
+    // NiStream::GetObjectFromLinkID guard (prevents m_kObjects[0x3525352D] crash).
+    {
+        constexpr uint32_t st = 0xA00u, links = 0xC00u, objs = 0xD00u;
+        put32(st + 400, 0x80000000u + links); // m_kLinkIDs.m_pBase
+        put32(st + 408, 3u);                  // m_kLinkIDs.m_uiSize
+        put32(st + 412, 0u);                  // m_uiLoadIndex
+        put32(st + 300, 0x80000000u + objs);  // m_kObjects.m_pBase
+        put32(st + 308, 4u);                  // m_kObjects.m_uiSize
+        put32(links + 0, 2u);                 // valid linkId
+        put32(links + 4, 0x3525352Du);        // corrupt DXT1 linkId from v00.69 crash
+        put32(links + 8, 0xFFFFFFFFu);        // sentinel null link
+
+        ctx.r3.u64 = 0x80000000u + st;
+        sub_826B80E8(ctx, base);
+        Check(g_getObjCalls == 1 && ctx.r3.u32 == 0x12345678u,
+              "valid linkId reaches original GetObjectFromLinkID");
+
+        put32(st + 412, 1u);
+        ctx.r3.u64 = 0x80000000u + st;
+        sub_826B80E8(ctx, base);
+        Check(g_getObjCalls == 1 && ctx.r3.u32 == 0u &&
+              uint32_t(*reinterpret_cast<be32*>(&memory[st + 412])) == 2u,
+              "corrupt linkId returns 0 and advances m_uiLoadIndex");
+
+        ctx.r3.u64 = 0x80000000u + st;
+        sub_826B80E8(ctx, base);
+        Check(g_getObjCalls == 2,
+              "0xFFFFFFFF sentinel linkId passes through");
+
+        put32(st + 412, 3u); // idx == linkCnt
+        ctx.r3.u64 = 0x80000000u + st;
+        sub_826B80E8(ctx, base);
+        Check(g_getObjCalls == 2 && ctx.r3.u32 == 0u,
+              "out-of-bounds link index returns 0");
+
+        ctx.r3.u64 = 0u;
+        sub_826B80E8(ctx, base);
+        Check(g_getObjCalls == 2 && ctx.r3.u32 == 0u,
+              "null stream in GetObjectFromLinkID returns 0");
+    }
+
+    // A garbage string index inside a NIF load zeroes the rest of the file.
     {
         constexpr uint32_t mem = 0x80008000u, buf = 0x80009000u, size = 64u, pos = 16u;
         put32(0x8000u + 16, buf); put32(0x8000u + 20, pos); put32(0x8000u + 24, size);
         for (uint32_t i = 0; i < size; ++i) memory[0x9000u + i] = 0xAB;
         g_insideNif = [](PPCContext& c, uint8_t* b) {
+            // Mutate a byte mid-load so the NIF snapshot diff path is exercised too.
+            b[buf + 4] ^= 0xFF;
             PPCContext s = c;
             s.r3.u64 = 0x80008000u; // stream; its NiMemStream pointer is at +392
             sub_826B95D0(s, b);

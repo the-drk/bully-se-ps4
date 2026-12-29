@@ -571,17 +571,20 @@ namespace
     // Draws made into each quarter of the tiled frame, for the loading-screen
     // flicker: a line whenever the pattern changes.
     uint64_t g_tileDraws[4]{};
+    bully::TileDiag g_tileDiagByQuad[4]{};
     uint64_t g_tileSeen = 0, g_tileFrame = UINT64_MAX;
 
-    void NoteTile(uint64_t frame, uint32_t quarter, uint64_t drawsSoFar)
+    void NoteTile(uint64_t frame, uint32_t quarter, uint64_t drawsSoFar, const bully::TileDiag& diag)
     {
         if (frame != g_tileFrame)
         {
             g_tileFrame = frame;
             g_tileSeen = 0;
             for (auto& d : g_tileDraws) d = 0;
+            for (auto& td : g_tileDiagByQuad) td = {};
         }
         g_tileDraws[quarter] = drawsSoFar - g_tileSeen;
+        g_tileDiagByQuad[quarter] = diag;
         g_tileSeen = drawsSoFar;
     }
 
@@ -598,6 +601,18 @@ namespace
         bully::Trace("tiles f=%llu draws TL=%llu TR=%llu BL=%llu BR=%llu", (unsigned long long)frame,
                      (unsigned long long)last[0], (unsigned long long)last[1],
                      (unsigned long long)last[2], (unsigned long long)last[3]);
+        const auto& a = g_tileDiagByQuad[0];
+        const auto& b = g_tileDiagByQuad[1];
+        const auto& c = g_tileDiagByQuad[2];
+        const auto& d = g_tileDiagByQuad[3];
+        bully::Trace("tinfo f=%llu TL(dp=%u/%u/%u pr=%u ps=%u dps=%u bm=%llX bs=%llX) TR(dp=%u/%u/%u pr=%u ps=%u dps=%u bm=%llX bs=%llX) BL(dp=%u/%u/%u pr=%u ps=%u dps=%u) BR(dp=%u/%u/%u pr=%u ps=%u dps=%u)",
+                     (unsigned long long)frame,
+                     a.drawPkts, a.drawColour, a.drawOther, a.predRun, a.predSkip, a.drawPredSkip,
+                     (unsigned long long)a.binMask, (unsigned long long)a.binSelect,
+                     b.drawPkts, b.drawColour, b.drawOther, b.predRun, b.predSkip, b.drawPredSkip,
+                     (unsigned long long)b.binMask, (unsigned long long)b.binSelect,
+                     c.drawPkts, c.drawColour, c.drawOther, c.predRun, c.predSkip, c.drawPredSkip,
+                     d.drawPkts, d.drawColour, d.drawOther, d.predRun, d.predSkip, d.drawPredSkip);
     }
 }
 #endif
@@ -970,16 +985,21 @@ void vk::renderer::Resolve(const gpu::RegisterFile& r)
     }
     const bool keepPrior = !firstThisFrame || (tiled && into.writtenFrame != UINT64_MAX);
 #if defined(BULLY_TITLE)
+    const bully::TileDiag tileDiag = tiled ? bully::TakeTileDiag() : bully::TileDiag{};
     if (FrameTraceOn(g.frames, tiled && g.frames >= 1200 && destX == 0 && destY == 0))
     {
         auto ringIt = g.resolvedTo.find(ResolveKey(destBase, false));
         const uint32_t newest = ringIt != g.resolvedTo.end() ? ringIt->second.newest : 99u;
-        bully::Trace("ft c f=%llu dst=%08X->%08X src=(%d,%d) da=(%u,%u) %ux%u sw=%ux%u(x%u/%u) s=%u cd=%llu p=%u win=%08X tl=%08X br=%08X clr=%u t=%d first=%d kp=%d n=%u wf=%llu",
+        bully::Trace("ft c f=%llu dst=%08X->%08X src=(%d,%d) da=(%u,%u) %ux%u sw=%ux%u(x%u/%u) s=%u cd=%llu p=%u win=%08X tl=%08X br=%08X clr=%u t=%d first=%d kp=%d n=%u wf=%llu dp=%u/%u/%u pr=%u ps=%u dps=%u bm=%llX bs=%llX sm=%llX ss=%llX",
                      (unsigned long long)g.frames, destination, destBase, srcAt.x, srcAt.y, destX, destY,
                      width, height, source->width, source->height, across, down, unsigned(source->samples),
                      (unsigned long long)source->colourDrawsThisFrame, destPitch.Pitch(), winReg,
                      rawTL.value, rawBR.value, control.ClearsColor() ? 1u : 0u, tiled ? 1 : 0, firstThisFrame ? 1 : 0,
-                     keepPrior ? 1 : 0, newest, (unsigned long long)into.writtenFrame);
+                     keepPrior ? 1 : 0, newest, (unsigned long long)into.writtenFrame,
+                     tileDiag.drawPkts, tileDiag.drawColour, tileDiag.drawOther,
+                     tileDiag.predRun, tileDiag.predSkip, tileDiag.drawPredSkip,
+                     (unsigned long long)tileDiag.binMask, (unsigned long long)tileDiag.binSelect,
+                     (unsigned long long)tileDiag.skipMask, (unsigned long long)tileDiag.skipSelect);
     }
     if (tiled)
     {
@@ -999,7 +1019,7 @@ void vk::renderer::Resolve(const gpu::RegisterFile& r)
 #endif
 #if defined(BULLY_TITLE)
     if (tiled)
-        NoteTile(g.frames, (destX > 0 ? 1u : 0u) | (destY > 0 ? 2u : 0u), source->colourDrawsThisFrame);
+        NoteTile(g.frames, (destX > 0 ? 1u : 0u) | (destY > 0 ? 2u : 0u), source->colourDrawsThisFrame, tileDiag);
 #endif
     into.writtenFrame = g.frames;
     into.from = sourceKey;

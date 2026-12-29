@@ -16,6 +16,9 @@
 #include "../platform.h"
 #include "../kernel/kernel.h"
 #include "vulkan/renderer.h"
+#if defined(BULLY_TITLE)
+#include "../bully_trace.h"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -560,6 +563,15 @@ namespace
                 vk::renderer::Resolve(g.registers);
             else
             {
+#if defined(BULLY_TITLE)
+                bully::g_tileDiag.drawPkts++;
+                bully::g_tileDiag.binMask = g.binMask;
+                bully::g_tileDiag.binSelect = g.binSelect;
+                if (mode == gpu::EdramMode::ColorDepth && (g.registers[gpu::RB_COLOR_MASK] & 0xFu))
+                    bully::g_tileDiag.drawColour++;
+                else
+                    bully::g_tileDiag.drawOther++;
+#endif
                 vk::renderer::DrawCall call;
                 call.primitive = primitive;
                 call.indexCount = draw.IndexCount();
@@ -771,10 +783,22 @@ namespace
             if (!(g.binSelect & g.binMask) || opcode == PM4_XE_SWAP)
             {
                 g.predicatedSkipped++;
+#if defined(BULLY_TITLE)
+                bully::g_tileDiag.predSkip++;
+                bully::g_tileDiag.skipMask = g.binMask;
+                bully::g_tileDiag.skipSelect = g.binSelect;
+                if (opcode == PM4_DRAW_INDX || opcode == PM4_DRAW_INDX_2)
+                    bully::g_tileDiag.drawPredSkip++;
+#endif
                 s.Skip(count);
                 return;
             }
             g.predicatedRun++;
+#if defined(BULLY_TITLE)
+            bully::g_tileDiag.predRun++;
+            bully::g_tileDiag.binMask = g.binMask;
+            bully::g_tileDiag.binSelect = g.binSelect;
+#endif
         }
 
         // What a handler consumed is measured rather than declared: one that read

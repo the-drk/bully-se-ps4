@@ -986,14 +986,23 @@ PPC_FUNC(__imp__NtReadFile)
     // routine, so the buffer is filled at the moment the title is waiting for it
     // rather than while it is still decompressing out of the other half of its
     // double buffer.
-    auto transfer = [file, event, buffer, length, offset, iosb]
+#if defined(BULLY_TITLE)
+    const uint32_t bullyReadIdx = bully::NoteNtReadStart(buffer, length, offset, uint32_t(ctx.lr));
+#else
+    const uint32_t bullyReadIdx = 0;
+#endif
+    auto transfer = [file, event, buffer, length, offset, iosb, bullyReadIdx]
     {
+        (void)bullyReadIdx;
         std::lock_guard g(file->lock);
         // The Xbox cache/config placeholder is a zero-length NullDevice: reads
         // complete successfully without transferring bytes (not EOF).
         if (file->nullDevice)
         {
             if (iosb) { iosb->status = X_STATUS_SUCCESS; iosb->information = 0; }
+#if defined(BULLY_TITLE)
+            bully::NoteNtReadDone(bullyReadIdx);
+#endif
             return;
         }
         // Into a buffer of our own and copied across, not read straight into
@@ -1007,6 +1016,9 @@ PPC_FUNC(__imp__NtReadFile)
                      file->path.c_str(), errno, (unsigned long long)file->position, length);
             if (iosb) { iosb->status = X_STATUS_INVALID_PARAMETER; iosb->information = 0; }
             if (event) event->Set();
+#if defined(BULLY_TITLE)
+            bully::NoteNtReadDone(bullyReadIdx);
+#endif
             return;
         }
         thread_local std::vector<uint8_t> bounce;
@@ -1049,6 +1061,9 @@ PPC_FUNC(__imp__NtReadFile)
         if (movies::On())
             movies::Read(file->path.filename().string().c_str(), length, offset, movies::Clock() - began);
         std::memcpy(guest::Base() + buffer, bounce.data(), got);
+#if defined(BULLY_TITLE)
+        bully::NoteNtReadDone(bullyReadIdx);
+#endif
         MW3_BOOT_COUNT(bytesRead, got);
         MW3_BOOT_COUNT(readsDone, 1);
         uint32_t status = (got == 0 && length != 0) ? X_STATUS_END_OF_FILE : X_STATUS_SUCCESS;

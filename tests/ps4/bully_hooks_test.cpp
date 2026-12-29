@@ -22,6 +22,8 @@ STUB(828D8DB8) STUB(821CE9B8) STUB(82192740) STUB(823105D0) STUB(823BD6A0)
 STUB(822BB940) STUB(8248FAF0) STUB(824B3DE8) STUB(821904F8) STUB(82190498) STUB(821BCF20)
 STUB(822DB888)
 STUB(8258F5B8)
+int g_ovCalls = 0;
+PPC_FUNC_IMPL(__imp__sub_828BD288) { (void)base; ++g_ovCalls; ctx.r3.u64 = 1; }
 PPC_FUNC_IMPL(__imp__sub_8258EF60) { (void)base; ctx.r3.u64 = 99; }
 STUB(823D0D88)
 STUB(826C3F80)
@@ -45,6 +47,7 @@ PPC_FUNC(sub_825B6668);
 PPC_FUNC(sub_82692058);
 PPC_FUNC(sub_82197938);
 PPC_FUNC(sub_82191478);
+PPC_FUNC(sub_828BD288);
 PPC_FUNC(sub_8258EF60);
 PPC_FUNC(sub_826B7E38);
 PPC_FUNC(sub_826B80E8);
@@ -136,6 +139,55 @@ int main()
     Check(ctx.r3.u32 == 0xFE, "sync returns the status once the count clears");
     Check(uint32_t(*sword(kChannel + 0x18)) == 0 && uint32_t(*sword(kChannel + 0x1C)) == 0,
           "sync leaves no waiter behind");
+
+    // CdStreamSync waits for OVERLAPPED.Internal != STATUS_PENDING even after count == 0.
+    *sword(kChannel + 4) = 0;
+    *sword(kChannel + 0x10) = 0;
+    *sword(kChannel + 0x20) = 0x103u;
+    std::thread decompSync([&] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(15));
+        __atomic_store_n(reinterpret_cast<uint32_t*>(sbase + kChannel + 0x20), 0u, __ATOMIC_RELEASE);
+    });
+    ctx.r3.u64 = 1;
+    sub_8258EF60(ctx, sbase);
+    decompSync.join();
+    Check(uint32_t(*sword(kChannel + 0x20)) == 0u,
+          "sync waits until OVERLAPPED.Internal clears STATUS_PENDING");
+
+    // GetOverlappedResult waits on ov.Internal when bWait != 0 and ov.hEvent == 0.
+    {
+        constexpr uint32_t kOv = 0x80000300u;
+        put32(0x300 + 0, 0x103u); // ov.Internal = STATUS_PENDING
+        put32(0x300 + 4, 0u);     // ov.InternalHigh
+        put32(0x300 + 16, 0u);    // ov.hEvent = 0 (waits on hFile)
+
+        // bWait == 0 must not block.
+        ctx.r3.u64 = 0x0001003Cu; ctx.r4.u64 = kOv; ctx.r5.u64 = 0x80000340u; ctx.r6.u64 = 0;
+        sub_828BD288(ctx, base);
+        Check(g_ovCalls == 1 && uint32_t(*reinterpret_cast<be32*>(&memory[0x300])) == 0x103u,
+              "GetOverlappedResult(bWait=0) returns without waiting");
+
+        // ov.hEvent != 0 delegates directly without spinning in the hook.
+        put32(0x300 + 16, 0x000100E4u);
+        ctx.r6.u64 = 1;
+        sub_828BD288(ctx, base);
+        Check(g_ovCalls == 2 && uint32_t(*reinterpret_cast<be32*>(&memory[0x300])) == 0x103u,
+              "GetOverlappedResult(hEvent!=0) delegates immediately");
+
+        // bWait != 0 and ov.hEvent == 0 waits until ov.Internal != 0x103.
+        put32(0x300 + 16, 0u);
+        std::thread decompOv([&] {
+            std::this_thread::sleep_for(std::chrono::milliseconds(15));
+            put32(0x300 + 4, 6998016u);
+            __atomic_store_n(reinterpret_cast<uint32_t*>(base + kOv), 0u, __ATOMIC_RELEASE);
+        });
+        ctx.r6.u64 = 1;
+        sub_828BD288(ctx, base);
+        decompOv.join();
+        Check(g_ovCalls == 3 && uint32_t(*reinterpret_cast<be32*>(&memory[0x300])) == 0u &&
+              uint32_t(*reinterpret_cast<be32*>(&memory[0x300 + 4])) == 6998016u,
+              "GetOverlappedResult(bWait=1, hEvent=0) waits for decompression completion");
+    }
 
     // NiStream::LoadLinkID guard when called from NiPixelData::LoadBinary (0x826A36C4).
     put32(0x600 + 392, 0x80000700u); // stream->mem

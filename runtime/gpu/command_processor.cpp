@@ -560,7 +560,23 @@ namespace
         if (Rendering())
         {
             if (mode == gpu::EdramMode::Copy)
+            {
+#if defined(BULLY_TITLE)
+                if (g.swapsParsed >= 920 && !bully::Pm4DumpDone())
+                {
+                    bully::Pm4PredEvent ev{};
+                    ev.kind = 4;
+                    ev.dst = g.registers[gpu::RB_COPY_DEST_BASE];
+                    ev.win = g.registers[gpu::PA_SC_WINDOW_OFFSET];
+                    ev.tl = g.registers[gpu::PA_SC_WINDOW_SCISSOR_TL];
+                    ev.br = g.registers[gpu::PA_SC_WINDOW_SCISSOR_BR];
+                    ev.binMask = g.binMask;
+                    ev.binSelect = g.binSelect;
+                    bully::NotePm4PredEvent(ev);
+                }
+#endif
                 vk::renderer::Resolve(g.registers);
+            }
             else
             {
 #if defined(BULLY_TITLE)
@@ -571,6 +587,25 @@ namespace
                     bully::g_tileDiag.drawColour++;
                 else
                     bully::g_tileDiag.drawOther++;
+                if (g.swapsParsed >= 920 && !bully::Pm4DumpDone() &&
+                    mode == gpu::EdramMode::ColorDepth && (g.registers[gpu::RB_COLOR_MASK] & 0xFu))
+                {
+                    bully::Pm4PredEvent ev{};
+                    ev.kind = 3;
+                    ev.skipped = 0;
+                    ev.prim = uint8_t(primitive);
+                    ev.mode = uint8_t(mode);
+                    ev.cnt = draw.IndexCount();
+                    ev.mask = g.registers[gpu::RB_COLOR_MASK];
+                    ev.win = g.registers[gpu::PA_SC_WINDOW_OFFSET];
+                    ev.tl = g.registers[gpu::PA_SC_WINDOW_SCISSOR_TL];
+                    ev.br = g.registers[gpu::PA_SC_WINDOW_SCISSOR_BR];
+                    ev.binMask = g.binMask;
+                    ev.binSelect = g.binSelect;
+                    ev.vh = g.shaderHash[0];
+                    ev.ph = g.shaderHash[1];
+                    bully::NotePm4PredEvent(ev);
+                }
 #endif
                 vk::renderer::DrawCall call;
                 call.primitive = primitive;
@@ -788,7 +823,26 @@ namespace
                 bully::g_tileDiag.skipMask = g.binMask;
                 bully::g_tileDiag.skipSelect = g.binSelect;
                 if (opcode == PM4_DRAW_INDX || opcode == PM4_DRAW_INDX_2)
+                {
                     bully::g_tileDiag.drawPredSkip++;
+                    if (g.swapsParsed >= 920 && !bully::Pm4DumpDone())
+                    {
+                        bully::Pm4PredEvent ev{};
+                        ev.kind = 3;
+                        ev.skipped = 1;
+                        ev.op = opcode;
+                        ev.mode = uint8_t(g.registers[gpu::RB_MODECONTROL] & 0x7);
+                        ev.mask = g.registers[gpu::RB_COLOR_MASK];
+                        ev.win = g.registers[gpu::PA_SC_WINDOW_OFFSET];
+                        ev.tl = g.registers[gpu::PA_SC_WINDOW_SCISSOR_TL];
+                        ev.br = g.registers[gpu::PA_SC_WINDOW_SCISSOR_BR];
+                        ev.binMask = g.binMask;
+                        ev.binSelect = g.binSelect;
+                        ev.vh = g.shaderHash[0];
+                        ev.ph = g.shaderHash[1];
+                        bully::NotePm4PredEvent(ev);
+                    }
+                }
 #endif
                 s.Skip(count);
                 return;
@@ -902,6 +956,17 @@ namespace
                 target = (target & 0xFFFFFFFF00000000ull) | value;
             else
                 target = (target & 0xFFFFFFFFull) | (value << 32);
+#if defined(BULLY_TITLE)
+            if (g.swapsParsed >= 920 && !bully::Pm4DumpDone())
+            {
+                bully::Pm4PredEvent ev{};
+                ev.kind = (opcode == PM4_SET_BIN_MASK_LO || opcode == PM4_SET_BIN_MASK_HI) ? 1 : 2;
+                ev.op = opcode;
+                ev.binMask = g.binMask;
+                ev.binSelect = g.binSelect;
+                bully::NotePm4PredEvent(ev);
+            }
+#endif
             break;
         }
 
@@ -913,6 +978,17 @@ namespace
             const uint64_t high = s.Next();
             const uint64_t low  = s.Next();
             (opcode == PM4_SET_BIN_MASK ? g.binMask : g.binSelect) = (high << 32) | low;
+#if defined(BULLY_TITLE)
+            if (g.swapsParsed >= 920 && !bully::Pm4DumpDone())
+            {
+                bully::Pm4PredEvent ev{};
+                ev.kind = (opcode == PM4_SET_BIN_MASK) ? 1 : 2;
+                ev.op = opcode;
+                ev.binMask = g.binMask;
+                ev.binSelect = g.binSelect;
+                bully::NotePm4PredEvent(ev);
+            }
+#endif
             break;
         }
 

@@ -755,6 +755,65 @@ PPC_FUNC(sub_8258F5B8)
              n, lr, ch, buf, sector, count, ctx.r3.u32);
 }
 
+PPC_FUNC_IMPL(__imp__sub_828BD288);
+
+// GetOverlappedResult(hFile, lpOverlapped, lpNumberOfBytesTransferred, bWait).
+// When ov.hEvent is null, XDK waits on hFile; our kernel treats non-Dispatcher
+// file handles as AlwaysSignalled, so WaitForSingleObject(hFile) returns
+// immediately while XCompress (guest thread 11) is still decompressing into
+// the caller's buffer. Wait until ov.Internal leaves STATUS_PENDING (0x103).
+PPC_FUNC(sub_828BD288)
+{
+    const uint32_t hFile = ctx.r3.u32;
+    const uint32_t ov = ctx.r4.u32;
+    const uint32_t bWait = ctx.r6.u32;
+    if (bWait != 0 && ov >= 0x80000000u && ov < 0xBFFFFFE0u)
+    {
+        const uint32_t* internal = reinterpret_cast<const uint32_t*>(base + ov);
+        const uint32_t* hEvent = reinterpret_cast<const uint32_t*>(base + ov + 16u);
+        if (__atomic_load_n(hEvent, __ATOMIC_ACQUIRE) == 0 &&
+            __builtin_bswap32(__atomic_load_n(internal, __ATOMIC_ACQUIRE)) == 0x103u)
+        {
+            const auto start = std::chrono::steady_clock::now();
+            auto nextLog = start + std::chrono::seconds(2);
+            uint32_t logs = 0;
+            while (__builtin_bswap32(__atomic_load_n(internal, __ATOMIC_ACQUIRE)) == 0x103u)
+            {
+                const auto now = std::chrono::steady_clock::now();
+                const auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(now - start).count();
+                std::this_thread::sleep_for(elapsedMs < 50 ? std::chrono::microseconds(100)
+                                                           : std::chrono::microseconds(500));
+                if (now >= nextLog && logs < 20)
+                {
+                    ++logs;
+                    nextLog = now + std::chrono::seconds(2);
+                    const uint32_t bytes = *reinterpret_cast<const be32*>(base + ov + 4u);
+                    LOGW("ovwait 828BD288: h=%08X ov=%08X bytes=%u elapsed=%lldms lr=%08X",
+                         hFile, ov, bytes, (long long)elapsedMs, uint32_t(ctx.lr));
+                    bully::Trace("ovwait 828BD288: h=%08X ov=%08X bytes=%u elapsed=%lldms lr=%08X",
+                                 hFile, ov, bytes, (long long)elapsedMs, uint32_t(ctx.lr));
+                }
+            }
+            const auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - start).count();
+            if (elapsedMs >= 50)
+            {
+                const uint32_t st = *reinterpret_cast<const be32*>(base + ov);
+                const uint32_t bytes = *reinterpret_cast<const be32*>(base + ov + 4u);
+                static std::atomic<uint32_t> s_doneLogs{0};
+                if (s_doneLogs.fetch_add(1, std::memory_order_relaxed) < 128)
+                {
+                    LOGI("ovdone 828BD288: h=%08X ov=%08X st=%08X bytes=%u elapsed=%lldms lr=%08X",
+                         hFile, ov, st, bytes, (long long)elapsedMs, uint32_t(ctx.lr));
+                    bully::Trace("ovdone 828BD288: h=%08X ov=%08X st=%08X bytes=%u elapsed=%lldms lr=%08X",
+                                 hFile, ov, st, bytes, (long long)elapsedMs, uint32_t(ctx.lr));
+                }
+            }
+        }
+    }
+    __imp__sub_828BD288(ctx, base);
+}
+
 PPC_FUNC_IMPL(__imp__sub_8258EF60);
 
 // CdStreamSync(channel). The guest's version reads the sector count, then sets
@@ -771,41 +830,72 @@ PPC_FUNC(sub_8258EF60)
     }
     const uint32_t channel = *reinterpret_cast<const be32*>(base + 0x830FB544u) + ctx.r3.u32 * 0x38u;
     const uint32_t* count = reinterpret_cast<const uint32_t*>(base + channel + 4u);
+    const auto word = [&](uint32_t at) { return uint32_t(*reinterpret_cast<const be32*>(base + at)); };
     const auto start = std::chrono::steady_clock::now();
-    bool reported = false;
+    auto nextReport = start + std::chrono::seconds(5);
+    uint32_t reports = 0;
     // Zero reads the same in either byte order.
     while (__atomic_load_n(count, __ATOMIC_ACQUIRE) != 0)
     {
         std::this_thread::sleep_for(std::chrono::microseconds(100));
-        if (!reported && std::chrono::steady_clock::now() - start > std::chrono::seconds(5))
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= nextReport && reports < 20)
         {
-            reported = true;
-            bully::Trace("cdsync stuck: ch=%u lr=%08X", ctx.r3.u32, uint32_t(ctx.lr));
-            DumpGuestWords(base, "CdStream channel", channel, 0x40u);
-            DumpGuestWords(base, "CdStream globals", 0x830FB540u, 0x60u);
+            ++reports;
+            nextReport = now + std::chrono::seconds(5);
+            const auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(now - start).count();
+            LOGW("cdsync waiting: ch=%u lr=%08X cnt=%u ov=%08X bytes=%u elapsed=%lldms",
+                 ctx.r3.u32, uint32_t(ctx.lr), word(channel + 4u), word(channel + 0x20u),
+                 word(channel + 0x24u), (long long)elapsedMs);
+            bully::Trace("cdsync stuck: ch=%u lr=%08X cnt=%u ov=%08X bytes=%u elapsed=%lldms",
+                         ctx.r3.u32, uint32_t(ctx.lr), word(channel + 4u), word(channel + 0x20u),
+                         word(channel + 0x24u), (long long)elapsedMs);
+            if (reports == 1)
+            {
+                DumpGuestWords(base, "CdStream channel", channel, 0x40u);
+                DumpGuestWords(base, "CdStream globals", 0x830FB540u, 0x60u);
+            }
         }
     }
-    // The thread marks the channel done when the read call returns. With the
-    // title's decompressing handle the data can still be on its way: the first
-    // lip file's loader found the previous script in the buffer. The request's
-    // OVERLAPPED stays STATUS_PENDING until the bytes are there.
-    const auto word = [&](uint32_t at) { return uint32_t(*reinterpret_cast<const be32*>(base + at)); };
+    // Wait without a premature timeout until OVERLAPPED.Internal leaves
+    // STATUS_PENDING (0x103): timing out at 10s previously returned a buffer
+    // while guest thread 11 was still decompressing a 7 MB NIF into it.
     const uint32_t* internal = reinterpret_cast<const uint32_t*>(base + channel + 0x20u);
     const uint32_t atSync = word(channel + 0x20u);
-    while (__builtin_bswap32(__atomic_load_n(internal, __ATOMIC_ACQUIRE)) == 0x103u
-           && std::chrono::steady_clock::now() - start < std::chrono::seconds(10))
+    auto nextOvLog = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    uint32_t ovLogs = 0;
+    while (__builtin_bswap32(__atomic_load_n(internal, __ATOMIC_ACQUIRE)) == 0x103u)
+    {
         std::this_thread::sleep_for(std::chrono::microseconds(100));
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= nextOvLog && ovLogs < 20)
+        {
+            ++ovLogs;
+            nextOvLog = now + std::chrono::seconds(2);
+            const auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(now - start).count();
+            LOGW("cdsync ovwait: ch=%u lr=%08X bytes=%u elapsed=%lldms",
+                 ctx.r3.u32, uint32_t(ctx.lr), word(channel + 0x24u), (long long)elapsedMs);
+            bully::Trace("cdsync ovwait: ch=%u lr=%08X bytes=%u elapsed=%lldms",
+                         ctx.r3.u32, uint32_t(ctx.lr), word(channel + 0x24u), (long long)elapsedMs);
+        }
+    }
 
+    const auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - start).count();
     static std::atomic<uint32_t> s_logged{0};
     const uint32_t buffer = word(channel + 8u);
     const uint32_t reads = g_readCount.load(std::memory_order_relaxed);
-    if (reads != 0 && buffer >= 0x80000000u && buffer < 0xC0000000u
-        && s_logged.fetch_add(1, std::memory_order_relaxed) < 80)
+    if (reads != 0 && buffer >= 0x80000000u && buffer < 0xC0000000u)
     {
-        const StreamRead& r = g_reads[(reads - 1) % kReadRingSize];
-        bully::Trace("cdsync #%u: sec=%u st=%08X ov=%08X->%08X bytes=%u data=%08X %08X %08X",
-             r.n, r.sector, word(channel + 0x10u), atSync, word(channel + 0x20u),
-             word(channel + 0x24u), word(buffer), word(buffer + 4u), word(buffer + 8u));
+        const uint32_t n = s_logged.load(std::memory_order_relaxed);
+        if ((n < 80 || atSync == 0x103u || elapsedMs >= 50) && n < 200)
+        {
+            s_logged.fetch_add(1, std::memory_order_relaxed);
+            const StreamRead& r = g_reads[(reads - 1) % kReadRingSize];
+            bully::Trace("cdsync #%u: sec=%u st=%08X ov=%08X->%08X bytes=%u elapsed=%lldms data=%08X %08X %08X",
+                 r.n, r.sector, word(channel + 0x10u), atSync, word(channel + 0x20u),
+                 word(channel + 0x24u), (long long)elapsedMs, word(buffer), word(buffer + 4u), word(buffer + 8u));
+        }
     }
     *reinterpret_cast<be32*>(base + channel + 0x18u) = 0u;
     ctx.r3.u64 = uint32_t(*reinterpret_cast<const be32*>(base + channel + 0x10u));

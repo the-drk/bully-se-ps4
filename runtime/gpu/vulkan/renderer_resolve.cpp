@@ -591,6 +591,21 @@ namespace
     void ReportTiles(uint64_t frame)
     {
         if (frame != g_tileFrame) return;
+        if (frame >= 920 && !bully::Pm4DumpDone())
+        {
+            if (!bully::g_pm4DumpedQuarter && g_tileDraws[0] > 0 &&
+                g_tileDraws[1] == 0 && g_tileDraws[2] == 0 && g_tileDraws[3] == 0)
+            {
+                bully::g_pm4DumpedQuarter = true;
+                bully::DumpPm4PredEvents("quarter", frame);
+            }
+            else if (!bully::g_pm4DumpedMulti && g_tileDraws[0] > 0 &&
+                     (g_tileDraws[1] > 0 || g_tileDraws[2] > 0 || g_tileDraws[3] > 0))
+            {
+                bully::g_pm4DumpedMulti = true;
+                bully::DumpPm4PredEvents("multi", frame);
+            }
+        }
         static uint64_t last[4] = { ~0ull, ~0ull, ~0ull, ~0ull };
         static uint32_t lines = 0;
         bool same = true;
@@ -1159,6 +1174,7 @@ void vk::renderer::Swap(uint32_t frontBuffer, [[maybe_unused]] void (*deliver)(u
     if (!frame.image || frame.depth) return;
 #if defined(BULLY_TITLE)
     ReportTiles(g.frames);
+    bully::ResetPm4PredEvents();
     if (FrameTraceOn(g.frames, false))
     {
         const ResolveRing& ring = found->second;

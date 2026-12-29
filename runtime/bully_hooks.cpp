@@ -206,6 +206,8 @@ namespace
         uint32_t buf = 0;
         uint32_t size = 0;
         uint32_t mem = 0;
+        uint64_t hash = 0;   // of the buffer as the load began
+        uint32_t reads = 0;  // cdreads made by then
     };
     thread_local NifLoadCtx t_nif{};
 
@@ -245,31 +247,19 @@ namespace
 
 namespace
 {
-    // Was the buffer already wrong when it came off the disc, or did the
-    // parser lose its place in good data? Read the same sectors again and compare.
-    void CompareNifWithDisc(const uint8_t* base, uint32_t buf, uint32_t size)
+    // FNV-1a over the loaded file, a word at a time.
+    uint64_t NifHash(const uint8_t* base, uint32_t buf, uint32_t size)
     {
-        const uint32_t total = g_readCount.load(std::memory_order_relaxed);
-        for (uint32_t back = 1; back <= 16 && back <= total; ++back)
+        if (buf < 0x80000000u || buf >= 0xC0000000u || size > 0x2000000u || size > 0xC0000000u - buf)
+            return 0;
+        uint64_t hash = 1469598103934665603ull;
+        for (uint32_t i = 0; i + 8 <= size; i += 8)
         {
-            const StreamRead r = g_reads[(total - back) % 16];
-            if (r.buf != buf) continue;
-            FILE* file = std::fopen("/data/bully-se-ps4/game/Stream/World.img", "rb");
-            if (!file) { LOGW("nif disc check: cannot open World.img"); return; }
-            const size_t want = size_t(r.count) * 2048u < size ? size_t(r.count) * 2048u : size;
-            std::vector<uint8_t> disc(want);
-            const bool read = fseeko(file, off_t(r.sector) * 2048, SEEK_SET) == 0 &&
-                              std::fread(disc.data(), 1, want, file) == want;
-            std::fclose(file);
-            if (!read) { LOGW("nif disc check: short read sec=%u", r.sector); return; }
-            size_t first = want, differ = 0;
-            for (size_t i = 0; i < want; ++i)
-                if (disc[i] != base[buf + i]) { if (first == want) first = i; ++differ; }
-            LOGW("nif disc check: sec=%u cnt=%u compared=%zu differ=%zu first=0x%zX",
-                 r.sector, r.count, want, differ, first);
-            return;
+            uint64_t word;
+            std::memcpy(&word, base + buf + i, 8);
+            hash = (hash ^ word) * 1099511628211ull;
         }
-        LOGW("nif disc check: no recent cdread filled buf=%08X", buf);
+        return hash;
     }
 
     // A lost NIF parse ends in a 64 MB allocation and a write through null.
@@ -284,7 +274,15 @@ namespace
         if (uint32_t(*reinterpret_cast<const be32*>(base + mem + 16)) != buf) return;
         const uint32_t pos = *reinterpret_cast<const be32*>(base + mem + 20);
         if (pos >= size) return;
-        CompareNifWithDisc(base, buf, size);
+        // Did the file change under the parser? And did a new read land in it?
+        const uint64_t now = NifHash(base, buf, size);
+        const uint32_t total = g_readCount.load(std::memory_order_relaxed);
+        uint32_t readsSince = 0;
+        for (uint32_t i = t_nif.reads; i < total && i - t_nif.reads < 16; ++i)
+            if (g_reads[i % 16].buf == buf) ++readsSince;
+        LOGW("nif buffer check: id=%u start=%016llX now=%016llX changed=%d reads_into_it=%u",
+             t_streamId, (unsigned long long)t_nif.hash, (unsigned long long)now,
+             t_nif.hash != now ? 1 : 0, readsSince);
         std::memset(base + buf + pos, 0, size - pos);
         LOGW("nif abandoned: id=%u at pos=%u of %u", t_streamId, pos, size);
     }
@@ -296,6 +294,11 @@ PPC_FUNC(sub_826B7E38)
 {
     const NifLoadCtx outer = t_nif;
     t_nif = { ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, 0 };
+    t_nif.reads = g_readCount.load(std::memory_order_relaxed);
+    t_nif.hash = NifHash(base, t_nif.buf, t_nif.size);
+    // The same file should hash the same in every run.
+    if (t_nif.size >= 0x400000u)
+        LOGI("nif load: buf=%08X size=%u hash=%016llX", t_nif.buf, t_nif.size, (unsigned long long)t_nif.hash);
     __imp__sub_826B7E38(ctx, base);
     t_nif = outer;
 }

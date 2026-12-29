@@ -567,6 +567,38 @@ namespace
         ++g_traceLines;
         return true;
     }
+
+    // Draws made into each quarter of the tiled frame, for the loading-screen
+    // flicker: a line whenever the pattern changes.
+    uint64_t g_tileDraws[4]{};
+    uint64_t g_tileSeen = 0, g_tileFrame = UINT64_MAX;
+
+    void NoteTile(uint64_t frame, uint32_t quarter, uint64_t drawsSoFar)
+    {
+        if (frame != g_tileFrame)
+        {
+            g_tileFrame = frame;
+            g_tileSeen = 0;
+            for (auto& d : g_tileDraws) d = 0;
+        }
+        g_tileDraws[quarter] = drawsSoFar - g_tileSeen;
+        g_tileSeen = drawsSoFar;
+    }
+
+    void ReportTiles(uint64_t frame)
+    {
+        if (frame != g_tileFrame) return;
+        static uint64_t last[4] = { ~0ull, ~0ull, ~0ull, ~0ull };
+        static uint32_t lines = 0;
+        bool same = true;
+        for (int i = 0; i < 4; ++i) same = same && last[i] == g_tileDraws[i];
+        if (same || lines >= 400) return;
+        ++lines;
+        for (int i = 0; i < 4; ++i) last[i] = g_tileDraws[i];
+        bully::Trace("tiles f=%llu draws TL=%llu TR=%llu BL=%llu BR=%llu", (unsigned long long)frame,
+                     (unsigned long long)last[0], (unsigned long long)last[1],
+                     (unsigned long long)last[2], (unsigned long long)last[3]);
+    }
 }
 #endif
 
@@ -965,6 +997,10 @@ void vk::renderer::Resolve(const gpu::RegisterFile& r)
         }
     }
 #endif
+#if defined(BULLY_TITLE)
+    if (tiled)
+        NoteTile(g.frames, (destX > 0 ? 1u : 0u) | (destY > 0 ? 2u : 0u), source->colourDrawsThisFrame);
+#endif
     into.writtenFrame = g.frames;
     into.from = sourceKey;
     // After the draws that sampled this copy's last contents; keep earlier
@@ -1102,6 +1138,7 @@ void vk::renderer::Swap(uint32_t frontBuffer, [[maybe_unused]] void (*deliver)(u
     Resolved& frame = found->second.copies[found->second.newest];
     if (!frame.image || frame.depth) return;
 #if defined(BULLY_TITLE)
+    ReportTiles(g.frames);
     if (FrameTraceOn(g.frames, false))
     {
         const ResolveRing& ring = found->second;

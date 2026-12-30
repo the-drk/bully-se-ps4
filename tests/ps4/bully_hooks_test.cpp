@@ -6,7 +6,7 @@
 #include <chrono>
 #include <cstdio>
 #include <thread>
-#include <vector>
+#include "fake_orbis_memory.h"
 
 namespace
 {
@@ -60,17 +60,13 @@ PPC_FUNC(sub_826B95D0);
 static void KnownFunction(PPCContext&, uint8_t*) {}
 PPCFunc* FakeLookup(uint32_t address) { return address == 0x82100000u ? KnownFunction : nullptr; }
 
-bool guest::IsMapped(uint32_t address, uint32_t size)
-{
-    return (address >= 0x80000000u && uint64_t(address) + size <= 0x80300000u) ||
-           (address >= 0x82000000u && uint64_t(address) + size <= 0x83160000u);
-}
-
 int main()
 {
-    // Only the first 3 MB at 0x80000000 is ever touched; bias the base to it.
-    std::vector<uint8_t> memory(0x300000);
-    uint8_t* base = reinterpret_cast<uint8_t*>(reinterpret_cast<uintptr_t>(memory.data()) - 0x80000000u);
+    // Exercise the PS4 mapping table itself. Keep the gap immediately
+    // below the XEX unmapped, as in the loading-screen crash.
+    uint8_t* base = guest::Initialise();
+    if (!base || !guest::Commit(0x80000000u, 0x300000u)) return 1;
+    uint8_t* memory = base + 0x80000000u;
     auto put16 = [&](uint32_t at, uint16_t v) { *reinterpret_cast<be16*>(&memory[at]) = v; };
     auto put32 = [&](uint32_t at, uint32_t v) { *reinterpret_cast<be32*>(&memory[at]) = v; };
 
@@ -144,8 +140,7 @@ int main()
     ctx.lr = 0;
 
     // CdStreamSync: the streaming globals sit far above the rest.
-    std::vector<uint8_t> stream_mem(0x30FB600);
-    uint8_t* sbase = reinterpret_cast<uint8_t*>(reinterpret_cast<uintptr_t>(stream_mem.data()) - 0x80000000u);
+    uint8_t* sbase = base;
     auto sword = [&](uint32_t at) { return reinterpret_cast<be32*>(sbase + at); };
     constexpr uint32_t kChannel = 0x80000100u + 0x38u; // channel 1
     ctx.r3.u64 = 1;

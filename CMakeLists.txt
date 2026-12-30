@@ -68,7 +68,8 @@ if(BUILD_TESTING)
         add_test(NAME dir-cache-test COMMAND dir-cache-test)
 
         # The guest hooks, against a stand-in for the generated recompiler header.
-        add_executable(bully-hooks-test tests/ps4/bully_hooks_test.cpp runtime/bully_hooks.cpp)
+        add_executable(bully-hooks-test tests/ps4/bully_hooks_test.cpp runtime/bully_hooks.cpp
+            runtime/ps4/guest_memory_ps4.cpp)
         target_include_directories(bully-hooks-test PRIVATE
             "${CMAKE_SOURCE_DIR}/tests/ps4/fake-recomp"
             "${CMAKE_SOURCE_DIR}/tests/ps4/fake-bully"

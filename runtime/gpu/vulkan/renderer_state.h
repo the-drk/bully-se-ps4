@@ -13,6 +13,9 @@
 //   renderer_libraries.cpp    shaders compiled at load as pipeline libraries, and linking
 //   renderer_diagnostics.cpp  the switches that look at a frame, and the report
 #include "renderer.h"
+#if defined(BULLY_TITLE)
+#include "bully_scene.h"
+#endif
 #include "../../log.h"
 #include "../../diagnostics.h"
 #include "bindings.h"
@@ -824,6 +827,9 @@ namespace vk::renderer::detail
         // The present images' size: the title's frame times the scale (Initialise).
         uint32_t presentWidth = 0, presentHeight = 0;
 
+#if defined(BULLY_TITLE)
+        bully::scene::CompositePass composite;
+#endif
         std::unordered_map<uint64_t, ResolveRing> resolvedTo;
         std::unordered_map<uint32_t, ResolveRing*> resolvedLatest;
         // The width a fetch gives the texture at a resolve destination, where

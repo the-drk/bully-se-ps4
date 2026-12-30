@@ -611,6 +611,73 @@ using namespace vk::renderer::detail;
 #if defined(BULLY_TITLE)
 namespace
 {
+    // 0: original post processing, 1: restore scene before HUD, 2: raw scene.
+    uint32_t SceneView()
+    {
+        static const uint32_t mode = [] {
+            uint32_t selected = 1;
+#ifdef MW3_PS4_BOOT
+            if (auto* file = std::fopen("/data/bully-se-ps4/scene-view.txt", "r"))
+            {
+                const int digit = std::fgetc(file);
+                std::fclose(file);
+                if (digit >= '0' && digit <= '2') selected = uint32_t(digit - '0');
+            }
+#endif
+            LOGI("scene-view: mode=%u", selected);
+            return selected;
+        }();
+        return mode;
+    }
+
+    Resolved* CurrentScene()
+    {
+        if (!g.composite.Ready(g.frames)) return nullptr;
+        const auto found = g.resolvedLatest.find(ResolveKey(g.composite.scene, false));
+        if (found == g.resolvedLatest.end()) return nullptr;
+        ResolveRing& ring = *found->second;
+        Resolved& scene = ring.copies[ring.newest];
+        if (!scene.image || scene.writtenFrame != g.frames || scene.width != 1280 ||
+            scene.height != 720 || scene.from.pitch != 640 || scene.from.samples != 2) return nullptr;
+        return &scene;
+    }
+
+    // Replace the composite before its resolve so both the next texture
+    // read and later draws into the attachment see the same scene.
+    void RestoreScene(Target& target)
+    {
+        const Resolved* scene = CurrentScene();
+        if (!scene || scene->format != target.format || scene->scale != target.scale ||
+            target.samples != VK_SAMPLE_COUNT_1_BIT || target.width < 1280 || target.height < 720) return;
+        const VkImage src = scene->image, dst = target.image;
+        constexpr auto colour = VK_IMAGE_ASPECT_COLOR_BIT;
+        constexpr auto transfer = VK_PIPELINE_STAGE_TRANSFER_BIT;
+        RecordBarrier(src, colour, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                      VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT,
+                      ReadStages() | transfer, transfer);
+        RecordBarrier(dst, colour, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                      kColourAccess, VK_ACCESS_TRANSFER_WRITE_BIT, kColourStages, transfer);
+        VkImageCopy copy{};
+        copy.srcSubresource = copy.dstSubresource = { colour, 0, 0, 1 };
+        copy.extent = { 1280 * target.scale, 720 * target.scale, 1 };
+        Record([=](VkCommandBuffer command) {
+            vkCmdCopyImage(command, src, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                           dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
+        });
+        RecordBarrier(src, colour, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                      VK_ACCESS_TRANSFER_READ_BIT, VK_ACCESS_SHADER_READ_BIT, transfer, ReadStages());
+        RecordBarrier(dst, colour, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                      VK_ACCESS_TRANSFER_WRITE_BIT, kColourAccess | VK_ACCESS_TRANSFER_READ_BIT,
+                      transfer, kColourStages | transfer);
+        static bool logged = false;
+        if (!logged)
+        {
+            LOGI("scene-view: restored before HUD f=%llu scene=%08X front=%08X",
+                 (unsigned long long)g.frames, g.composite.scene, g.composite.front);
+            logged = true;
+        }
+    }
+
     uint64_t g_traceStartFrame = UINT64_MAX;
     uint32_t g_traceLines = 0;
 
@@ -1103,6 +1170,12 @@ void vk::renderer::Resolve(const gpu::RegisterFile& r)
         SubmitIfFilling();
         return;
     }
+#if defined(BULLY_TITLE)
+    if (!tiled && sourceKey.baseTile == 0 && sourceKey.samples == 0 && sourceKey.pitch == 1280 &&
+        !destX && !destY && !srcAt.x && !srcAt.y && width == 1280 && height == 720 &&
+        g.composite.BeforeHud(g.frames, destBase, source->colourDrawsThisFrame) && SceneView() == 1)
+        RestoreScene(*source);
+#endif
     bool keepPrior = !firstThisFrame || (tiled && into.writtenFrame != UINT64_MAX);
 #if defined(BULLY_TITLE)
     if (ResetTiledHistory(false, tiled, firstThisFrame))
@@ -1161,6 +1234,7 @@ void vk::renderer::Resolve(const gpu::RegisterFile& r)
     // The copy is of the surface's format and the rectangle lands where it
     // sits, so a multisampled surface is resolved straight into it, and a
     // single-sampled one copied.
+    [[maybe_unused]] bool copied = true;
     const VkOffset2D dstAt{ int32_t(destX), int32_t(destY) };
     if (source->samples != VK_SAMPLE_COUNT_1_BIT && srcAt.x == dstAt.x && srcAt.y == dstAt.y)
         ResolveColourIntoAt(*source, srcAt, dstAt, width, height, into.image);
@@ -1182,6 +1256,7 @@ void vk::renderer::Resolve(const gpu::RegisterFile& r)
             });
             EndReadingColour(*source);
         }
+        else copied = false;
     }
     else
     {
@@ -1245,6 +1320,11 @@ void vk::renderer::Resolve(const gpu::RegisterFile& r)
                   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                   VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
                   VK_PIPELINE_STAGE_TRANSFER_BIT, ReadStages());
+#if defined(BULLY_TITLE)
+    if (copied && tiled && sourceKey.samples == 2 && sourceKey.pitch == 640 && sourceKey.baseTile == 0 &&
+        source->colourDrawsThisFrame >= 32 && surfaceWidth == 1280 && surfaceHeight == 720)
+        g.composite.Tile(g.frames, destBase, destX, destY, width, height);
+#endif
     if (!g.fetchedVolume.empty())
     {
         FillResolveVolume(into, destBase, destPitch.Pitch(), uint32_t(std::countr_zero(texelBytes)));
@@ -1283,7 +1363,24 @@ void vk::renderer::Swap(uint32_t frontBuffer, [[maybe_unused]] void (*deliver)(u
     if (!g.device) return;
     auto found = g.resolvedLatest.find(frontBuffer & ~0xFFFu);
     if (found == g.resolvedLatest.end()) return;
-    Resolved& frame = found->second->copies[found->second->newest];
+    Resolved* selected = &found->second->copies[found->second->newest];
+#if defined(BULLY_TITLE)
+    if (SceneView() == 2 && selected->width == 1280 && selected->height == 720)
+    {
+        if (Resolved* raw = CurrentScene())
+        {
+            selected = raw;
+            static bool logged = false;
+            if (!logged)
+            {
+                LOGI("scene-view: presenting raw scene f=%llu scene=%08X",
+                     (unsigned long long)g.frames, g.composite.scene);
+                logged = true;
+            }
+        }
+    }
+#endif
+    Resolved& frame = *selected;
     if (!frame.image || frame.depth) return;
 #if defined(BULLY_TITLE)
     ReportTiles(g.frames);

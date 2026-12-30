@@ -1,6 +1,9 @@
 // A draw: the render target and pass it goes into, its constants and
 // textures, the fixed-function state, and the command itself.
 #include "renderer_state.h"
+#if defined(BULLY_TITLE)
+#include "../../bully_trace.h"
+#endif
 #include "edram_clear.h"
 #include "bind_state.h"
 #include "miss_budget.h"
@@ -1680,6 +1683,35 @@ void vk::renderer::detail::DrawInSlot(const gpu::RegisterFile& r, const DrawCall
     // The vertex shader's texture words are there only when it samples a
     // texture.
     const uint32_t pixelTextures = pixel->translation.textureMask;
+#if defined(BULLY_TITLE)
+    // Sample a few full-screen draws, including the first ones after the
+    // composite. Log the frame each input actually came from.
+    if (g.composite.Ready(g.frames) && passColourKey.pitch == 1280 && !passColourKey.samples &&
+        colourTarget->colourDrawsThisFrame < 6 && key.colourMask)
+    {
+        static unsigned captures = 0;
+        if (captures < 24)
+        {
+            ++captures;
+            bully::Trace("post f=%llu draw=%llu ps=%016llX blend=%08X mask=%X",
+                         (unsigned long long)g.frames, (unsigned long long)colourTarget->colourDrawsThisFrame + 1,
+                         (unsigned long long)call.pixelHash, key.blendControl, key.colourMask);
+            for (uint32_t bits = pixelTextures; bits; bits &= bits - 1)
+            {
+                const uint32_t slot = std::countr_zero(bits);
+                gpu::TextureFetch fetch{};
+                std::memcpy(fetch.d, fetches + slot * 6, sizeof fetch.d);
+                if (!fetch.IsTexture()) continue;
+                const ResolveRing* ring = ResolvedAt(fetch);
+                const Resolved* input = ring ? &ring->copies[ring->newest] : nullptr;
+                bully::Trace("post input slot=%u base=%08X %ux%u fmt=%u resolved=%d depth=%d wf=%llu",
+                             slot, fetch.BaseAddress(), fetch.Width(), fetch.Height(), fetch.Format(),
+                             input != nullptr, input && input->depth,
+                             (unsigned long long)(input ? input->writtenFrame : UINT64_MAX));
+            }
+        }
+    }
+#endif
     const uint32_t vertexTextures = vertex->translation.textureMask;
     const bool pixelTexels = vk::pipeline::PixelTexels();
     // Where the pixel shader's slots end: its words, or its texels.

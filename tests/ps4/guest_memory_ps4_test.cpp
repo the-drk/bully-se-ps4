@@ -77,8 +77,14 @@ int main()
     CHECK(base[0x7FC9400Bu] == 42);
     base[guest::kHeapBase] = 1; base[guest::kHeapEnd - 1] = 1;
     const off_t used = g_next;
+    CHECK(!guest::IsMapped(0x81FFFFFAu, 9));
+    CHECK(guest::IsMapped(0x82000000u, 9));
+    CHECK(!guest::IsMapped(0xFFFFFFFFu, 2));
+    CHECK(!guest::IsMapped(0x7000FFFFu, 2));
+    CHECK(g_next == used);
     CHECK(guest::Commit(guest::kHeapBase, 4096) && g_next == used);   // no double mapping
     CHECK(guest::Commit(0x7000FFFFu, 2));                             // straddles two chunks
+    CHECK(guest::IsMapped(0x7000FFFFu, 2));
     base[0x7000FFFFu] = 3; base[0x70010000u] = 4;
     CHECK(base[0x7000FFFFu] == 3 && base[0x70010000u] == 4);
     const int allocations = g_allocations;

@@ -6,6 +6,7 @@
 #include "bully_trace.h"
 #include "title.h"
 #include "guest.h"
+#include "guest_memory.h"
 #include "log.h"
 
 #include <unistd.h>
@@ -213,6 +214,7 @@ namespace
         uint32_t reads = 0;   // cdreads made by then
         uint32_t ntReads = 0; // NtReadFile calls made by then
         bool snapped = false;
+        bool shortLinkRead = false;
     };
     thread_local NifLoadCtx t_nif{};
     thread_local uint32_t t_nifDepth = 0;
@@ -388,9 +390,21 @@ PPC_FUNC(sub_826B7E38)
     t_nif = { ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, 0 };
     t_nif.reads = g_readCount.load(std::memory_order_relaxed);
     t_nif.ntReads = bully::g_ntReadCount.load(std::memory_order_relaxed);
-    if (t_nifDepth == 0 && t_nif.size >= 0x100000u && t_nif.buf >= 0x80000000u &&
-        t_nif.buf < 0xC0000000u && t_nif.size <= 0x2000000u && t_nif.size <= 0xC0000000u - t_nif.buf)
-        SettleNif(base, t_nif.buf, t_nif.size);
+    if (t_nifDepth == 0 && t_nif.buf >= 0x80000000u && t_nif.buf < 0xC0000000u &&
+        t_nif.size <= 0x2000000u && t_nif.size <= 0xC0000000u - t_nif.buf)
+    {
+        if (t_nif.size >= 0x100000u)
+            SettleNif(base, t_nif.buf, t_nif.size);
+        else if (t_streamId && t_nif.size && !(t_nif.size % 2048u))
+        {
+            // Sector-sized streamed assets can still be changing too. Only
+            // pay the long settling delay when a short probe sees a write.
+            const uint64_t before = NifHash(base, t_nif.buf, t_nif.size);
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            if (before != NifHash(base, t_nif.buf, t_nif.size))
+                SettleNif(base, t_nif.buf, t_nif.size);
+        }
+    }
     t_nif.hash = NifHash(base, t_nif.buf, t_nif.size);
     if (t_nifDepth == 0 && t_nif.buf >= 0x80000000u && t_nif.buf < 0xC0000000u &&
         t_nif.size <= 0x800000u && t_nif.size <= 0xC0000000u - t_nif.buf)
@@ -486,6 +500,7 @@ PPC_FUNC(sub_826B96D0)
             const uint32_t buf = *reinterpret_cast<const be32*>(base + mem + 16);
             const uint32_t pos = *reinterpret_cast<const be32*>(base + mem + 20);
             const uint32_t sz  = *reinterpret_cast<const be32*>(base + mem + 24);
+            const bool knownFn = (fn == 0x82B449E8u || fn == 0x82B44840u || fn == 0x82B44970u);
             if (buf >= 0x80000000u && buf < 0xBFFFFFE0u && sz >= 4u &&
                 pos <= sz - 4u && pos < 0xBFFFFFE0u - buf)
             {
@@ -494,7 +509,6 @@ PPC_FUNC(sub_826B96D0)
                 const bool swapped = (fn == 0x82B449E8u);
                 const uint32_t count = swapped ? __builtin_bswap32(raw) : raw;
                 const uint32_t rem = sz - pos - 4u;
-                const bool knownFn = (fn == 0x82B449E8u || fn == 0x82B44840u || fn == 0x82B44970u);
                 const bool bad = count > 65536u || uint64_t(count) * 4ull > rem ||
                                  (!knownFn && (__builtin_bswap32(raw) > 65536u && raw > 65536u));
                 if (bad)
@@ -517,6 +531,12 @@ PPC_FUNC(sub_826B96D0)
                 DumpNifContext(base, "bad links", mem);
                 dumpRecentReads();
             }
+            // A memory stream needs a complete count. At EOF even reading
+            // that count fails, leaving the caller's old stack data in use.
+            const bool shortRead = pos > sz || sz - pos < 4u;
+            if (knownFn && t_nifDepth && stream == t_nif.stream && buf == t_nif.buf)
+                t_nif.shortLinkRead = shortRead;
+            if (knownFn && shortRead) return;
         }
     }
     __imp__sub_826B96D0(ctx, base);
@@ -600,23 +620,59 @@ PPC_FUNC(sub_826B95D0)
 
 PPC_FUNC_IMPL(__imp__sub_82191478);
 
+namespace
+{
+    bool StringRange(uint32_t address, uint32_t bytes)
+    {
+        if (address < 0x80000000u || address > 0xC0000000u - bytes) return false;
+#ifdef MW3_PS4_BOOT
+        return guest::IsMapped(address, bytes);
+#else
+        return true;
+#endif
+    }
+
+    bool ValidString(uint32_t str)
+    {
+        // The guest touches the reference count eight bytes before the
+        // characters. 0x82000002 passes a pointer-only check but its
+        // header starts at 0x81FFFFFA, outside the mapped image.
+        return !str || (str >= 8 && StringRange(str - 8, 9));
+    }
+}
+
 PPC_FUNC(sub_82191478)
 {
+    // After a short link read the next NiStream string index can be stale
+    // even when the computed slot happens to be mapped. Only suppress this
+    // caller while the same memory stream still lacks a complete index.
+    if (t_nif.shortLinkRead && uint32_t(ctx.lr) == 0x826B9F9Cu &&
+        t_nif.mem && StringRange(t_nif.mem, 28))
+    {
+        const uint32_t mem = t_nif.mem;
+        const uint32_t buf = *reinterpret_cast<const be32*>(base + mem + 16);
+        const uint32_t pos = *reinterpret_cast<const be32*>(base + mem + 20);
+        const uint32_t size = *reinterpret_cast<const be32*>(base + mem + 24);
+        if (buf == t_nif.buf && (pos > size || size - pos < 4u)) return;
+    }
     const uint32_t dst = ctx.r3.u32;
     const uint32_t src = ctx.r4.u32;
-    if (dst >= 0x80000000u && dst < 0xC0000000u &&
-        src >= 0x80000000u && src < 0xC0000000u)
+    if (!(dst & 3) && !(src & 3) && StringRange(dst, 4) && StringRange(src, 4))
     {
         const uint32_t str = *reinterpret_cast<const be32*>(base + src);
-        if (str != 0 && (str < 0x80000008u || str >= 0xC0000000u))
+        const uint32_t old = *reinterpret_cast<const be32*>(base + dst);
+        if (!ValidString(str) || !ValidString(old))
         {
             static std::atomic<uint32_t> s_badStr{0};
             if (s_badStr.fetch_add(1, std::memory_order_relaxed) < 8)
             {
-                LOGW("bad str 82191478: lr=%08X dst=%08X src=%08X str=%08X",
-                     uint32_t(ctx.lr), dst, src, str);
+                LOGW("bad str 82191478: lr=%08X dst=%08X src=%08X str=%08X old=%08X",
+                     uint32_t(ctx.lr), dst, src, str, old);
                 DumpNifContext(base, "bad str", 0);
             }
+            // Leave a valid destination intact. Do not let destruction
+            // later release an invalid reference already in the object.
+            if (!ValidString(old)) *reinterpret_cast<be32*>(base + dst) = 0u;
             return;
         }
         __imp__sub_82191478(ctx, base);
@@ -629,7 +685,6 @@ PPC_FUNC(sub_82191478)
              uint32_t(ctx.lr), dst, src);
         DumpNifContext(base, "bad arg", 0);
     }
-    // An index past the string table, not a missing argument.
     if (src != 0 && (src < 0x80000000u || src >= 0xC0000000u))
         AbandonNif(base);
 }

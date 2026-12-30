@@ -74,7 +74,7 @@ if(BUILD_TESTING)
             "${CMAKE_SOURCE_DIR}/tests/ps4/fake-bully"
             "${CMAKE_SOURCE_DIR}/runtime")
         target_compile_definitions(bully-hooks-test PRIVATE
-            BULLY_TITLE=1 BULLY_USE_GUEST_HOOKS=1 MW2_NO_LOGGING=1)
+            BULLY_TITLE=1 BULLY_USE_GUEST_HOOKS=1 MW3_PS4_BOOT=1 MW2_NO_LOGGING=1)
         add_test(NAME bully-hooks-test COMMAND bully-hooks-test)
 
         # Compile only: a type error in the file layer fails here, not in a

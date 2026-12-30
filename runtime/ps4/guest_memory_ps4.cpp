@@ -16,6 +16,7 @@ extern void mw3_ps4_memory_log(const char*, ...) __attribute__((format(printf, 1
 #include <ppc_config.h>
 #include <sys/types.h>
 #include <mutex>
+#include <atomic>
 
 extern "C" {
 size_t sceKernelGetDirectMemorySize(void);
@@ -38,7 +39,7 @@ namespace
     constexpr int kWriteBackOnion = 0;
 
     uint8_t* g_base = nullptr;
-    bool g_mapped[kSpace / kChunk];
+    std::atomic<bool> g_mapped[kSpace / kChunk]{};
     std::mutex g_lock;
 
     bool Allocate(size_t size, off_t& phys)
@@ -67,6 +68,17 @@ namespace
 
 uint8_t* guest::Base() { return g_base; }
 extern "C" uint8_t* mw2_guest_base() { return g_base; }
+
+// Chunks stay mapped for the lifetime of the guest. Publish completed
+// mappings to the loader without taking the allocator lock on each string.
+bool guest::IsMapped(uint32_t address, uint32_t size)
+{
+    const uint64_t end = uint64_t(address) + size;
+    if (!g_base || !size || end > kSpace) return false;
+    for (uint64_t c = address / kChunk; c <= (end - 1) / kChunk; ++c)
+        if (!g_mapped[c].load(std::memory_order_acquire)) return false;
+    return true;
+}
 
 bool guest::Commit(uint32_t address, uint32_t size)
 {

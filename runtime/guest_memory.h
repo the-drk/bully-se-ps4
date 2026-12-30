@@ -76,6 +76,8 @@ namespace guest
 
     // Used for stacks and late allocations.
     bool Commit(uint32_t address, uint32_t size);
+    // PS4 only. Probe existing backing without allocating it.
+    bool IsMapped(uint32_t address, uint32_t size);
     // From the fault handler: backs a page of the space that is reserved and
     // not yet committed, as Linux does on first touch. Windows only.
     bool CommitOnTouch(const void* hostAddress);

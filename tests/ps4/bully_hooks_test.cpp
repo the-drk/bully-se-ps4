@@ -1,6 +1,7 @@
 // Runs the Bully guest hooks against a fake guest: which calls reach the
 // original function, and which the hook turns away.
 #include "guest.h"
+#include "guest_memory.h"
 #include <ppc_recomp_shared.h>
 #include <chrono>
 #include <cstdio>
@@ -33,7 +34,8 @@ void (*g_insideNif)(PPCContext&, uint8_t*) = nullptr;
 PPC_FUNC_IMPL(__imp__sub_826B7E38) { if (g_insideNif) g_insideNif(ctx, base); }
 int g_getObjCalls = 0;
 PPC_FUNC_IMPL(__imp__sub_826B80E8) { (void)base; ++g_getObjCalls; ctx.r3.u64 = 0x12345678u; }
-STUB(826B96D0)
+int g_linkCalls = 0;
+PPC_FUNC_IMPL(__imp__sub_826B96D0) { (void)ctx; (void)base; ++g_linkCalls; }
 STUB(8284E700)
 STUB(826B95D0)
 PPC_FUNC_IMPL(__imp__sub_824920E0) { (void)base; ++g_streamCalls; ctx.r3.u64 = 1; }
@@ -57,6 +59,12 @@ PPC_FUNC(sub_826B95D0);
 
 static void KnownFunction(PPCContext&, uint8_t*) {}
 PPCFunc* FakeLookup(uint32_t address) { return address == 0x82100000u ? KnownFunction : nullptr; }
+
+bool guest::IsMapped(uint32_t address, uint32_t size)
+{
+    return (address >= 0x80000000u && uint64_t(address) + size <= 0x80300000u) ||
+           (address >= 0x82000000u && uint64_t(address) + size <= 0x83160000u);
+}
 
 int main()
 {
@@ -114,6 +122,26 @@ int main()
     put32(0x500, 0x80000600u);
     sub_82191478(ctx, base);
     Check(g_strCalls == 1, "a valid string pointer in 82191478 reaches the original");
+
+    ctx.lr = 0x826B9F9Cu;
+    put32(0x500, 0x82000002u);
+    put32(0x510, 0x80000600u);
+    sub_82191478(ctx, base);
+    Check(g_strCalls == 1 && uint32_t(*reinterpret_cast<be32*>(&memory[0x510])) == 0x80000600u,
+          "unmapped reference header at 81FFFFFA leaves the valid destination intact");
+    put32(0x500, 0x80000600u);
+    put32(0x510, 0x82000002u);
+    sub_82191478(ctx, base);
+    Check(g_strCalls == 1 && uint32_t(*reinterpret_cast<be32*>(&memory[0x510])) == 0,
+          "a corrupt old reference cannot be released");
+    ctx.r4.u64 = 0x81FFFFFCu;
+    sub_82191478(ctx, base);
+    Check(g_strCalls == 1, "unmapped string table slot is refused before dereference");
+    ctx.r4.u64 = 0x80000500u;
+    put32(0x500, 0x82000008u);
+    sub_82191478(ctx, base);
+    Check(g_strCalls == 2, "first fully backed string header is accepted");
+    ctx.lr = 0;
 
     // CdStreamSync: the streaming globals sit far above the rest.
     std::vector<uint8_t> stream_mem(0x30FB600);
@@ -242,6 +270,19 @@ int main()
     Check(uint32_t(*reinterpret_cast<be32*>(&memory[0x900 - 64u])) == 0u,
           "EOF pre-zeroes local count slot so stale stack garbage cannot loop");
 
+    const int links = g_linkCalls;
+    put32(0x700 + 8, 0x82B44970u);
+    put32(0x700 + 24, 0x9000u);
+    put32(0x700 + 20, 0x9000u);
+    sub_826B96D0(ctx, base);
+    put32(0x700 + 20, 0x8FFEu);
+    sub_826B96D0(ctx, base);
+    Check(g_linkCalls == links, "EOF and truncated link counts never enter the guest reader");
+    put32(0x700 + 20, 0x8FFCu);
+    put32(0x800 + 0x8FFCu, 0);
+    sub_826B96D0(ctx, base);
+    Check(g_linkCalls == links + 1, "complete empty link list at file end is accepted");
+
     // NiStream::GetObjectFromLinkID guard (prevents m_kObjects[0x3525352D] crash).
     {
         constexpr uint32_t st = 0xA00u, links = 0xC00u, objs = 0xD00u;
@@ -281,6 +322,36 @@ int main()
         sub_826B80E8(ctx, base);
         Check(g_getObjCalls == 2 && ctx.r3.u32 == 0u,
               "null stream in GetObjectFromLinkID returns 0");
+    }
+
+    // Reproduce the exhausted NiMemStream and string caller from the crash.
+    {
+        put32(0x600 + 392, 0x80000700u);
+        put32(0x700 + 8, 0x82B44970u);
+        put32(0x700 + 16, 0x80010000u);
+        put32(0x700 + 20, 0x9000u);
+        put32(0x700 + 24, 0x9000u);
+        g_insideNif = [](PPCContext& c, uint8_t* b) {
+            PPCContext s = c;
+            sub_826B96D0(s, b);
+            s.r3.u64 = 0x80000510u;
+            s.r4.u64 = 0x80000500u;
+            s.lr = 0x826B9F9Cu;
+            const int before = g_strCalls;
+            sub_82191478(s, b);
+            Check(g_strCalls == before, "stale mapped string index blocked after short link read");
+            s.lr = 0;
+            sub_82191478(s, b);
+            Check(g_strCalls == before + 1, "unrelated string caller still works");
+        };
+        PPCContext c{};
+        c.r3.u64 = 0x80000600u; c.r4.u64 = 0x80010000u; c.r5.u64 = 0x9000u;
+        sub_826B7E38(c, base);
+        g_insideNif = nullptr;
+        c.r3.u64 = 0x80000510u; c.r4.u64 = 0x80000500u; c.lr = 0x826B9F9Cu;
+        const int before = g_strCalls;
+        sub_82191478(c, base);
+        Check(g_strCalls == before + 1, "short read state ends with the load");
     }
 
     // A garbage string index inside a NIF load zeroes the rest of the file.

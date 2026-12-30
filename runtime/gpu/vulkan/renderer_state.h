@@ -274,6 +274,10 @@ namespace vk::renderer::detail
         // of a frame may discard what was there; a later one -- the second
         // shadow cascade -- must keep it.
         uint64_t writtenFrame = UINT64_MAX;
+        // For a depth copy a predicated-tiled scene was resolved into: the
+        // frame it last was, and the EDRAM tile its surface starts at.
+        uint64_t tiledSceneFrame = UINT64_MAX;
+        uint32_t tiledSceneTile = 0;
         // The same texels as a volume, for a title that fetches the copy as
         // one (MakeResolveVolume): made once a fetch has said so.
         VkImage volume = VK_NULL_HANDLE;

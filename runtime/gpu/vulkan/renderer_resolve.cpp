@@ -829,6 +829,31 @@ void vk::renderer::Resolve(const gpu::RegisterFile& r)
             SubmitIfFilling();
             return;
         }
+#if defined(BULLY_TITLE)
+        // Bully's post passes resolve their own, empty, depth surfaces to the
+        // address the tiled scene's depth is at. Copied, they leave zeros there
+        // for the next frame's shaders to read. The clears the resolve asks for
+        // still happen.
+        if (into.tiledSceneFrame == g.frames && into.tiledSceneTile != depthInfo.BaseTile())
+        {
+            static uint32_t logged = 0;
+            if (logged < 8)
+            {
+                logged++;
+                LOGK("resolve-diag kept scene depth at %08X: srcTile=%u (%ux%u) command=%u clears=%u",
+                     surfaceBase, depthInfo.BaseTile(), from->width, from->height, control.Command(),
+                     control.ClearsDepth() ? 1u : 0u);
+            }
+            ClearAfterResolve(r, control);
+            if (!SubmitIfFilling()) Skip("frame submission failed");
+            return;
+        }
+        if (tiled && (destX > 0 || destY > 0))
+        {
+            into.tiledSceneFrame = g.frames;
+            into.tiledSceneTile = depthInfo.BaseTile();
+        }
+#endif
         width = std::min(width, into.width > destX ? into.width - destX : 0u);
         height = std::min(height, into.height > destY ? into.height - destY : 0u);
         const bool keep = into.writtenFrame == g.frames || (tiled && into.writtenFrame != UINT64_MAX);

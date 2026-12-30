@@ -1,6 +1,7 @@
 // A draw: the render target and pass it goes into, its constants and
 // textures, the fixed-function state, and the command itself.
 #include "renderer_state.h"
+#include "edram_clear.h"
 #include "bind_state.h"
 #include "miss_budget.h"
 #include "../../diagnostics.h"
@@ -989,7 +990,6 @@ void vk::renderer::detail::DrawInSlot(const gpu::RegisterFile& r, const DrawCall
         if (!BeginFrame()) { Skip("no command buffer"); return; }
         const bool traced = TracingClears(1);
         if (traced) TraceRectangles(r, call, vertex->translation, "depth-only clear");
-        ClearAliasedDepth(depthInfo.BaseTile());
         // What the rectangle leaves in the tiles, for a colour surface that
         // lives in them (ClearAliasedColour). The depth is the rectangle's
         // own: D3D's shader for it passes the position through, three floats
@@ -999,45 +999,85 @@ void vk::renderer::detail::DrawInSlot(const gpu::RegisterFile& r, const DrawCall
         const uint32_t stride = slot < 32 ? vertex->translation.vertexFetchStride[slot] : 0;
         const uint32_t* fetch = &r.values[gpu::kConstantBaseFetch + (slot & 31) * 2];
         const uint32_t va = stride >= 3 && (fetch[0] & 3) == 3 ? kernel::FromPhysical(fetch[0] & ~3u) : 0;
-        if (va && call.indexCount == 3 && !call.indexed && depthInfo.Format() == 0 &&
-            ((fetch[1] >> 2) & 0xFFFFFF) >= 3 * stride &&
-            depthState.StencilEnable() && depthState.StencilFunc() == 7 &&
-            depthState.StencilZPass() == 2 && stencil.WriteMask() == 0xFF)
+        float left = 1e30f, top = 1e30f, right = -1e30f, bottom = -1e30f, rawZ = 0.0f;
+        bool hasVertexZ = false;
+        bool hasRect = false;
+        if (va && call.indexCount >= 3 && (call.indexCount % 3) == 0 && !call.indexed &&
+            ((fetch[1] >> 2) & 0xFFFFFF) >= call.indexCount * stride)
         {
-            float left = 1e30f, top = 1e30f, right = -1e30f, bottom = -1e30f, z = 0.0f;
-            for (uint32_t corner = 0; corner < 3; corner++)
+            for (uint32_t corner = 0; corner < call.indexCount; corner++)
             {
                 uint32_t words[3];
                 std::memcpy(words, guest::Base() + va + corner * stride * 4, sizeof words);
                 const float x = std::bit_cast<float>(__builtin_bswap32(words[0]));
                 const float y = std::bit_cast<float>(__builtin_bswap32(words[1]));
-                z = std::bit_cast<float>(__builtin_bswap32(words[2]));
+                rawZ = std::bit_cast<float>(__builtin_bswap32(words[2]));
                 left = std::min(left, x); right = std::max(right, x);
                 top = std::min(top, y); bottom = std::max(bottom, y);
             }
-            if (viewportControl.ZScale()) z *= std::bit_cast<float>(r[gpu::PA_CL_VPORT_XSCALE + 4]);
-            if (viewportControl.ZOffset()) z += std::bit_cast<float>(r[gpu::PA_CL_VPORT_XSCALE + 5]);
+            hasVertexZ = true;
+            hasRect = left <= 0.0f && top <= 0.0f && right > 0.0f && bottom > 0.0f && bottom <= 8192.0f;
+        }
+        const uint32_t tilesPerRow = vk::edram_clear::TilesPerRow(surface.Pitch(), surface.MsaaSamples());
+        const uint32_t wide = surface.MsaaSamples() == 2 ? 1 : 0, tall = surface.MsaaSamples() ? 1 : 0;
+        const uint32_t across = hasRect ? (uint32_t(std::min(right, float(surface.Pitch()))) << wide) : 0;
+        const uint32_t down = hasRect ? (uint32_t(bottom) << tall) : 0;
+        const uint32_t endTile = hasRect
+            ? vk::edram_clear::EndTileForSampleRect(depthInfo.BaseTile(), tilesPerRow, down)
+            : UINT32_MAX;
+        const float clearZ = vk::edram_clear::ComputeClearDepth(
+            hasVertexZ, rawZ,
+            viewportControl.ZScale(), std::bit_cast<float>(r[gpu::PA_CL_VPORT_XSCALE + 4]),
+            viewportControl.ZOffset(), std::bit_cast<float>(r[gpu::PA_CL_VPORT_XSCALE + 5]),
+            r[gpu::RB_DEPTH_CLEAR]);
+        const uint32_t clearStencil = depthState.StencilEnable() ? stencil.Reference() : 0u;
+#if defined(BULLY_TITLE)
+        {
+            struct SeenClear { uint32_t baseTile, endTile, fmt, dc, sref, zBits; };
+            static SeenClear seen[16]{};
+            static uint32_t seenCount = 0;
+            const uint32_t zBits = std::bit_cast<uint32_t>(clearZ);
+            const uint32_t baseTile = depthInfo.BaseTile();
+            const uint32_t fmt = depthInfo.Format();
+            const uint32_t dc = r[gpu::RB_DEPTHCONTROL];
+            const uint32_t sref = r[gpu::RB_STENCILREFMASK];
+            bool found = false;
+            for (uint32_t i = 0; i < seenCount; i++)
+            {
+                if (seen[i].baseTile == baseTile && seen[i].endTile == endTile && seen[i].fmt == fmt &&
+                    seen[i].dc == dc && seen[i].sref == sref && seen[i].zBits == zBits)
+                {
+                    found = true;
+                    break;
+                }
+            }
+            if (!found && seenCount < 16)
+            {
+                seen[seenCount++] = { baseTile, endTile, fmt, dc, sref, zBits };
+                LOGK("clear-diag DepthOnly tile=%u..%u fmt=%u dc=%08X sref=%08X z=%.4f rect=%u (%ux%u vtx=%u)",
+                     baseTile, endTile, fmt, dc, sref, clearZ, hasRect ? 1u : 0u, across, down, call.indexCount);
+            }
+        }
+#endif
+        ClearAliasedDepth(depthInfo.BaseTile(), endTile, clearZ, clearStencil);
+        if (hasRect && depthInfo.Format() == 0 &&
+            depthState.StencilEnable() && depthState.StencilFunc() == 7 &&
+            depthState.StencilZPass() == 2 && stencil.WriteMask() == 0xFF)
+        {
             // A tile is 80 samples by 16; 2x doubles the rows, 4x the columns too. The
             // rectangle is from the surface's first sample; how far it reaches is the
             // part of a colour image there it clears (D3D's Clear of a surface that is
             // not a whole number of tiles covers the whole ones so).
-            const uint32_t wide = surface.MsaaSamples() == 2 ? 1 : 0, tall = surface.MsaaSamples() ? 1 : 0;
-            const uint32_t tilesPerRow = ((surface.Pitch() << wide) + 79) / 80;
-            if (left <= 0.0f && top <= 0.0f && right > 0.0f && bottom > 0.0f && bottom <= 8192.0f)
-            {
-                const uint32_t across = uint32_t(std::min(right, float(surface.Pitch()))) << wide;
-                const uint32_t down = uint32_t(bottom) << tall;
-                const uint32_t depth = uint32_t(std::lround(double(std::clamp(z, 0.0f, 1.0f)) * 0xFFFFFF));
-                const AliasedClears cleared =
-                    ClearAliasedColour(depthInfo.BaseTile(), tilesPerRow, across, down,
-                                       right >= float(surface.Pitch()), depth << 8 | stencil.Reference());
-                g.coloursClearedWhole += cleared.whole;
-                g.coloursClearedAnew += cleared.anew;
-                g.coloursClearedInPart += cleared.part;
-                if (traced)
-                    LOGK("clear:   %08X over %ux%u samples: %u colour image(s) there cleared whole, %u in part",
-                         depth << 8 | stencil.Reference(), across, down, cleared.whole, cleared.part);
-            }
+            const uint32_t depth = vk::edram_clear::PackedDepth24(clearZ);
+            const AliasedClears cleared =
+                ClearAliasedColour(depthInfo.BaseTile(), tilesPerRow, across, down,
+                                   right >= float(surface.Pitch()), depth << 8 | stencil.Reference());
+            g.coloursClearedWhole += cleared.whole;
+            g.coloursClearedAnew += cleared.anew;
+            g.coloursClearedInPart += cleared.part;
+            if (traced)
+                LOGK("clear:   %08X over %ux%u samples: %u colour image(s) there cleared whole, %u in part",
+                     depth << 8 | stencil.Reference(), across, down, cleared.whole, cleared.part);
         }
         Skip("EDRAM depth clear");
         return;
@@ -2054,6 +2094,37 @@ void vk::renderer::detail::DrawInSlot(const gpu::RegisterFile& r, const DrawCall
     // The depth target too, so a dump can tell a depth buffer some pass is
     // testing against from one no pass has ever bound.
     depthTarget->draws++;
+    {
+        const gpu::StencilRefMask stencilDraw{ r[gpu::RB_STENCILREFMASK] };
+        const bool writesDepth = depthState.ZWrite() || (depthState.StencilEnable() && stencilDraw.WriteMask());
+        if (writesDepth) depthTarget->depthWrites++;
+#if defined(BULLY_TITLE)
+        if (edramMode == gpu::EdramMode::ColorDepth)
+        {
+            struct SeenDraw { uint32_t dc, fmt, blend; };
+            static SeenDraw seen[16]{};
+            static uint32_t seenCount = 0;
+            const uint32_t dc = r[gpu::RB_DEPTHCONTROL];
+            const uint32_t fmt = uint32_t(colourTarget->format);
+            const uint32_t blend = r[gpu::RB_BLENDCONTROL0];
+            bool found = false;
+            for (uint32_t i = 0; i < seenCount; i++)
+            {
+                if (seen[i].dc == dc && seen[i].fmt == fmt && seen[i].blend == blend)
+                {
+                    found = true;
+                    break;
+                }
+            }
+            if (!found && seenCount < 16)
+            {
+                seen[seenCount++] = { dc, fmt, blend };
+                LOGK("draw-diag depth dc=%08X fmt=%u blend=%08X zw=%u dclr=%.4f dw=%u",
+                     dc, fmt, blend, writesDepth ? 1u : 0u, depthTarget->depthClearZ, depthTarget->depthWrites);
+            }
+        }
+#endif
+    }
     if (edramMode == gpu::EdramMode::ColorDepth && key.colourMask &&
         !colourTarget->colourDrawsThisFrame++)
         colourTarget->framesWithColour++;

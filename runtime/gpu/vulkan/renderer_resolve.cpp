@@ -813,6 +813,22 @@ void vk::renderer::Resolve(const gpu::RegisterFile& r)
             }
         }
 #endif
+        if (!from->depthWrites && into.writtenFrame == g.frames)
+        {
+#if defined(BULLY_TITLE)
+            static bool logged = false;
+            if (!logged)
+            {
+                logged = true;
+                LOGK("resolve-diag skipped dummy depth overwrite dst=%08X srcTile=%u (%ux%u %ux) draws=%llu",
+                     surfaceBase, depthInfo.BaseTile(), from->width, from->height, unsigned(from->samples),
+                     (unsigned long long)from->draws);
+            }
+#endif
+            Skip("dummy depth resolve overwrite");
+            SubmitIfFilling();
+            return;
+        }
         width = std::min(width, into.width > destX ? into.width - destX : 0u);
         height = std::min(height, into.height > destY ? into.height - destY : 0u);
         const bool keep = into.writtenFrame == g.frames || (tiled && into.writtenFrame != UINT64_MAX);

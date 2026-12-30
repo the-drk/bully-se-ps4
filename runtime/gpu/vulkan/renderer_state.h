@@ -158,6 +158,9 @@ namespace vk::renderer::detail
         // A depth target holding what the EDRAM clear leaves, zero, in every
         // sample: no instance has been opened on it since it was cleared.
         bool depthEmpty = false;
+        float depthClearZ = 0.0f;
+        uint32_t depthClearStencil = 0;
+        uint32_t depthWrites = 0;
         // The lowest row a resolve has asked of it, which may be below what
         // it has: a draw whose scissor names no height grows it that far.
         uint32_t rowsRead = 0;
@@ -1295,7 +1298,7 @@ namespace vk::renderer::detail
     void ResolveDepthInto(Target& target, VkOffset2D at, uint32_t width, uint32_t height,
                           VkImage into, VkImageView intoView, VkImageLayout before, VkPipelineStageFlags usedBy,
                           VkImageLayout after, VkAccessFlags readAs, VkPipelineStageFlags readBy);
-    void ClearAliasedDepth(uint32_t fromTile);
+    void ClearAliasedDepth(uint32_t fromTile, uint32_t endTile, float depth, uint32_t stencil);
     // How many colour images a depth-only rectangle cleared, whole and in part; `anew`, those
     // of the whole ones the rule before this one left (State::coloursClearedAnew).
     struct AliasedClears { uint32_t whole = 0, part = 0, anew = 0; };

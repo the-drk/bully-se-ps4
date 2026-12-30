@@ -1,11 +1,15 @@
 // EDRAM surfaces as Vulkan images: making them, reading them back, the
 // rendering instances they are drawn in, and clearing them.
 #include "renderer_state.h"
+#include "edram_clear.h"
 #include "../../log.h"
 
 #include <algorithm>
 
 #ifdef MW2_HAVE_VULKAN
+
+static_assert(VK_FORMAT_R8G8B8A8_UNORM == 37 && VK_FORMAT_R32_SFLOAT == 100,
+              "edram_clear.h format constants must match VkFormat");
 
 namespace vk::renderer::detail
 {
@@ -153,12 +157,12 @@ namespace vk::renderer::detail
     // the images it names, and the rectangles themselves are not drawn. It is not
     // a model of EDRAM, but it is what this particular idiom means.
 
-    void ClearAliasedDepth(uint32_t fromTile)
+    void ClearAliasedDepth(uint32_t fromTile, uint32_t endTile, float depth, uint32_t stencil)
     {
         bool ended = false;
         for (auto& [key, target] : g.targets)
         {
-            if (!target.depth || key.baseTile < fromTile) continue;
+            if (!target.depth || !edram_clear::TargetInTileRange(key.baseTile, fromTile, endTile)) continue;
             // Nothing has been drawn into it since it was last cleared, so
             // there is nothing to clear. The idiom arrives as a pair of
             // rectangles covering one tile span between them, each pass
@@ -166,7 +170,7 @@ namespace vk::renderer::detail
             // surface above its base whichever the pass is about to use:
             // Advanced Warfare's frame cleared seventeen depth images, five
             // of them as tall as a target may be, to draw into three.
-            if (target.depthEmpty) { target.depthClearedIn = g.frames; continue; }
+            if (target.depthEmpty && target.depthClearZ == depth && target.depthClearStencil == stencil) { target.depthClearedIn = g.frames; continue; }
             if (!ended) { EndPass(); ended = true; }
             const VkImageAspectFlags aspect =
                 VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT;
@@ -176,7 +180,7 @@ namespace vk::renderer::detail
                           VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
                           kDepthStages, VK_PIPELINE_STAGE_TRANSFER_BIT);
             // Zero: the level tests GEQUAL and RB_DEPTH_CLEAR is zero.
-            const VkClearDepthStencilValue value{ 0.0f, 0 };
+            const VkClearDepthStencilValue value{ depth, stencil };
             const VkImageSubresourceRange range{ aspect, 0, 1, 0, 1 };
             const VkImage image = target.image;
             Record([=](VkCommandBuffer command) {
@@ -189,7 +193,10 @@ namespace vk::renderer::detail
                           VK_ACCESS_TRANSFER_WRITE_BIT, kDepthAccess,
                           VK_PIPELINE_STAGE_TRANSFER_BIT, kDepthStages);
             target.depthEmpty = true;
+            target.depthClearZ = depth;
+            target.depthClearStencil = stencil;
             target.depthClearedIn = g.frames;
+            target.depthWrites++;
             PassTimesMark("depth cleared by the title's idiom %ux%u %ux", target.width * target.scale,
                           target.height * target.scale, unsigned(target.samples));
         }
@@ -311,7 +318,7 @@ namespace vk::renderer::detail
     // the colour as the 8_8_8_8 family stores it (ColourOf).
     void ClearColour(Target& target, uint32_t packed)
     {
-        const VkClearColorValue value = ColourOf(packed);
+        const VkClearColorValue value = [&]() { VkClearColorValue c{}; edram_clear::UnpackAliasedClearColor(uint32_t(target.format), packed, c.float32); return c; }();
         {
             VkClearValue clear{};
             clear.color = value;
@@ -368,7 +375,7 @@ namespace vk::renderer::detail
         {
             if (target.depth || key.baseTile != baseTile) continue;
             // The formats whose 32 bits ClearColour reads.
-            if (target.format != VK_FORMAT_R8G8B8A8_UNORM) continue;
+            if (target.format != VK_FORMAT_R8G8B8A8_UNORM && target.format != VK_FORMAT_R32_SFLOAT) continue;
             // A tile is 80 samples by 16; 2x doubles the rows, 4x the columns too.
             const uint32_t wide = key.samples == 2 ? 1 : 0, tall = key.samples ? 1 : 0;
             if (((key.pitch << wide) + 79) / 80 != tilesPerRow) continue;
@@ -385,7 +392,7 @@ namespace vk::renderer::detail
             else
             {
                 VkClearValue value{};
-                value.color = ColourOf(packed);
+                edram_clear::UnpackAliasedClearColor(uint32_t(target.format), packed, value.color.float32);
                 if (!ClearArea(target, value, { { 0, 0 }, { width * target.scale, height * target.scale } })) continue;
                 cleared.part++;
             }
@@ -1015,7 +1022,10 @@ namespace vk::renderer::detail
                     clear.depthStencil = value;
                     if (ClearRows(*target, clear))
                     {
-                        target->depthEmpty = packed == 0;
+                        target->depthClearZ = value.depth;
+                        target->depthClearStencil = value.stencil;
+                        target->depthEmpty = true;
+                        target->depthWrites++;
                         return;
                     }
                 }
@@ -1038,7 +1048,10 @@ namespace vk::renderer::detail
                               VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
                               VK_ACCESS_TRANSFER_WRITE_BIT, kDepthAccess,
                               VK_PIPELINE_STAGE_TRANSFER_BIT, kDepthStages);
-                target->depthEmpty = packed == 0;
+                target->depthClearZ = value.depth;
+                target->depthClearStencil = value.stencil;
+                target->depthEmpty = true;
+                target->depthWrites++;
             }
         }
     }
@@ -1079,6 +1092,8 @@ namespace vk::renderer::detail
             vkCmdClearDepthStencilImage(cmd, target.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                                         &value, 1, &range);
             target.depthEmpty = true;
+            target.depthClearZ = 0.0f;
+            target.depthClearStencil = 0;
         }
         else
         {

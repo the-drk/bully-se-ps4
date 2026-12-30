@@ -699,12 +699,12 @@ namespace vk::renderer::detail
         for (const Shot& shot : shots)
             if (shot.target->depth && BeginFrame()) EndReadingDepth(*shot.target);
 
-        for (const auto& [address, ring] : g.resolvedTo)
+        for (const auto& [key, ring] : g.resolvedTo)
         {
             const Resolved& resolved = ring.copies[ring.newest];
             if (!resolved.image) continue;
             std::snprintf(name, sizeof name, "frame_%06llu_resolve_%08X%s",
-                          (unsigned long long)g.frames, address & ~1u,
+                          (unsigned long long)g.frames, uint32_t(key) & ~1u,
                           resolved.depth ? "_depth" : "");
             DumpImage(resolved.image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                       resolved.width * resolved.scale, resolved.height * resolved.scale, name,

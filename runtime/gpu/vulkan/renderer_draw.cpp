@@ -84,11 +84,18 @@ namespace vk::renderer::detail
                 const int32_t ox = gpu::WindowOffsetX(win);
                 const int32_t oy = gpu::WindowOffsetY(win);
 #if defined(BULLY_TITLE)
-                static uint32_t s_winLog = 0;
-                if (s_winLog++ < 4)
+                static uint32_t s_seenWin[8]{};
+                static uint32_t s_seenCount = 0;
+                bool seen = false;
+                for (uint32_t k = 0; k < s_seenCount; k++)
+                    if (s_seenWin[k] == win) { seen = true; break; }
+                if (!seen && s_seenCount < 8)
+                {
+                    s_seenWin[s_seenCount++] = win;
                     LOGI("draw-diag window offset: reg=%08X (%d,%d) tl=%08X br=%08X vp=(%.1f,%.1f %.1fx%.1f)",
                          win, ox, oy, r[gpu::PA_SC_WINDOW_SCISSOR_TL], r[gpu::PA_SC_WINDOW_SCISSOR_BR],
                          x, y, w, h);
+                }
 #endif
                 x += float(ox);
                 y += float(oy);
@@ -1245,6 +1252,16 @@ void vk::renderer::detail::DrawInSlot(const gpu::RegisterFile& r, const DrawCall
     const uint32_t quads =
         (call.primitive == 13 && !call.indexed) ? call.indexCount / 4 : 0;
     if (call.primitive == 13 && !quads) { Skip("quad list this pass cannot expand"); return; }
+
+#if defined(BULLY_TITLE)
+    if (const uint32_t indxOffset = r[0x2102])
+    {
+        static uint32_t s_indxDiag = 0;
+        if (s_indxDiag++ < 4)
+            LOGW("draw-diag VGT_INDX_OFFSET=%u indexed=%d prim=%u count=%u low=%u high=%u",
+                 indxOffset, call.indexed ? 1 : 0, call.primitive, call.indexCount, lowestVertex, highestVertex);
+    }
+#endif
 
     // Written again for the shaders an object had the frame before, when
     // they stand in for this draw's (below).

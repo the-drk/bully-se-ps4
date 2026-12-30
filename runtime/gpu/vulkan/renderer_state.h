@@ -307,6 +307,10 @@ namespace vk::renderer::detail
     // for the GPU to finish everything (RetireBeforeDestroy). An address is
     // of a page, so its lowest bit is free to say which.
     inline uint32_t ResolveKey(uint32_t address, bool depth) { return address | (depth ? 1u : 0u); }
+    inline uint64_t ResolveRingKey(uint32_t address, bool depth, uint32_t format)
+    {
+        return (uint64_t(format) << 32) | ResolveKey(address, depth);
+    }
 
     // The surface each resolve destination is the start of, as
     // RB_COPY_DEST_PITCH describes it. A resolve whose address falls inside
@@ -810,7 +814,8 @@ namespace vk::renderer::detail
         // The present images' size: the title's frame times the scale (Initialise).
         uint32_t presentWidth = 0, presentHeight = 0;
 
-        std::unordered_map<uint32_t, ResolveRing> resolvedTo;
+        std::unordered_map<uint64_t, ResolveRing> resolvedTo;
+        std::unordered_map<uint32_t, ResolveRing*> resolvedLatest;
         // The width a fetch gives the texture at a resolve destination, where
         // it is narrower than the surface's pitch: the pitch is the width
         // rounded up to 32 texels, and a fetch normalises its coordinates

@@ -2,9 +2,11 @@
 // its entries in the draw table -- copied out of guest memory and the register
 // file into the frame arena.
 #include "renderer_state.h"
+#include "rect_list.h"
 #include "../memory_watch.h"
 #include "../../guest.h"
 #include "../../kernel/physical.h"
+#include "../../log.h"
 
 #include <algorithm>
 #include <bit>
@@ -542,56 +544,7 @@ namespace vk::renderer::detail
         return std::min(program.constantsRead, 256u);
     }
 
-    // BuildFourthCorner takes the second vertex for the right angle. The console
-    // takes it from the rectangle's shape, so turn the three round (which keeps
-    // the winding) when the first two floats say another one has it. Anything
-    // that is not plainly an upright rectangle is left as given.
-    void TurnRectangle(uint32_t* vertices, uint32_t stride, uint32_t rect)
-    {
-        if (stride < 2) return;
-        uint32_t* first = vertices + rect * 3 * stride;
-        float x[3], y[3];
-        for (uint32_t i = 0; i < 3; i++)
-        {
-            x[i] = std::bit_cast<float>(__builtin_bswap32(first[i * stride]));
-            y[i] = std::bit_cast<float>(__builtin_bswap32(first[i * stride + 1]));
-        }
-        const auto corner = [&](uint32_t at) {
-            const uint32_t n = (at + 1) % 3, p = (at + 2) % 3;
-            return (x[at] == x[n] && y[at] == y[p] && y[at] != y[n] && x[at] != x[p]) ||
-                   (y[at] == y[n] && x[at] == x[p] && x[at] != x[n] && y[at] != y[p]);
-        };
-        if (corner(1)) return;
-        if (corner(0)) std::rotate(first, first + 2 * stride, first + 3 * stride);   // c a b
-        else if (corner(2)) std::rotate(first, first + stride, first + 3 * stride);  // b c a
-    }
-
-    // Xenos takes three corners of a rectangle and works out the fourth as
-    // v0 + v2 - v1. The data is still in the guest's byte order here, and a field
-    // that is the same at all three corners -- a packed colour, most often -- is
-    // carried across rather than run through arithmetic that would not mean
-    // anything for it.
-    void BuildFourthCorner(uint32_t* vertices, uint32_t stride, uint32_t rect,
-                           uint32_t at)
-    {
-        const uint32_t* v0 = vertices + (rect * 3 + 0) * stride;
-        const uint32_t* v1 = vertices + (rect * 3 + 1) * stride;
-        const uint32_t* v2 = vertices + (rect * 3 + 2) * stride;
-        uint32_t* out = vertices + at * stride;
-        for (uint32_t d = 0; d < stride; d++)
-        {
-            const uint32_t a = __builtin_bswap32(v0[d]);
-            const uint32_t b = __builtin_bswap32(v1[d]);
-            const uint32_t c = __builtin_bswap32(v2[d]);
-            const uint32_t value =
-                (a == b && b == c)
-                    ? a
-                    : std::bit_cast<uint32_t>(std::bit_cast<float>(a) +
-                                              std::bit_cast<float>(c) -
-                                              std::bit_cast<float>(b));
-            out[d] = __builtin_bswap32(value);
-        }
-    }
+    // Rectangle-list rotation and 4th-corner reconstruction live in rect_list.h.
 
     uint64_t VertexRange(uint32_t lowest, uint32_t highest)
     {
@@ -658,6 +611,99 @@ namespace vk::renderer::detail
         struct Made { uint32_t address, base, first, dwords, endian; };
         Made made[kFetchSlots];          // every entry is written before it is read
         uint32_t madeCount = 0;
+        // Synchronised per-rectangle turn across every fetch slot of a rectangle
+        // list: detected from the position stream (stride >= 3 preferred, then
+        // largest XY span) so UV/color slots rotate in lockstep.
+        static std::vector<vk::rect_list::Turn> rectTurns;
+        if (rectangles)
+        {
+            rectTurns.assign(rectangles, vk::rect_list::Turn::Keep);
+            uint32_t bestScore = 0;
+            uint32_t chosenSlot = UINT32_MAX;
+            float bestSpan = -1.0f;
+            static std::vector<uint32_t> probe;
+            for (uint32_t i = 0; i < 3; i++)
+                for (uint32_t bits = program.vertexFetchPairs[i]; bits; bits &= bits - 1)
+                {
+                    const uint32_t bit = uint32_t(std::countr_zero(bits));
+                    const uint32_t slot = i * 32 + bit;
+                    const uint32_t stride = program.vertexFetchStride[slot];
+                    if (stride < 2) continue;
+                    const uint32_t* src = &r.values[gpu::kConstantBaseFetch + slot * 2];
+                    if ((src[0] & 3u) != 3u) continue;
+                    const uint32_t declared = (src[1] >> 2) & 0xFFFFFFu;
+                    const uint32_t va = kernel::FromPhysical(src[0] & ~3u);
+                    if (!va || declared < 3 * stride) continue;
+                    const uint32_t guestEndian = src[1] & 3u;
+                    const uint32_t given = rectangles * 3;
+                    const uint32_t have = std::min(given * stride, declared);
+                    probe.assign(size_t(given) * stride, 0);
+                    std::memcpy(probe.data(), guest::Base() + va, have * 4);
+                    const uint32_t probeLimit = std::min(rectangles, 8u);
+                    bool anyMatched = false;
+                    float span = 0.0f;
+                    for (uint32_t rect = 0; rect < probeLimit; rect++)
+                    {
+                        const vk::rect_list::Detection d =
+                            vk::rect_list::DetectTurn(probe.data(), stride, rect, guestEndian);
+                        if (d.matched)
+                        {
+                            anyMatched = true;
+                            span = std::max(span, d.span);
+                        }
+                    }
+                    if (!anyMatched) continue;
+                    const uint32_t score = stride >= 3 ? 2u : 1u;
+                    if (score > bestScore || (score == bestScore && span > bestSpan))
+                    {
+                        bestScore = score;
+                        bestSpan = span;
+                        chosenSlot = slot;
+                        for (uint32_t rect = 0; rect < rectangles; rect++)
+                            rectTurns[rect] =
+                                vk::rect_list::DetectTurn(probe.data(), stride, rect, guestEndian).turn;
+                    }
+                }
+#if defined(BULLY_TITLE)
+            static uint64_t s_seenMask[8]{};
+            static uint32_t s_seenCount = 0;
+            const uint64_t sig = (uint64_t(program.vertexFetchPairs[0]) << 32) ^
+                                 (uint64_t(program.vertexFetchPairs[1]) << 16) ^
+                                 uint64_t(chosenSlot) ^
+                                 (chosenSlot < kFetchSlots ? uint64_t(program.vertexFetchStride[chosenSlot]) << 8 : 0ull);
+            bool seen = false;
+            for (uint32_t k = 0; k < s_seenCount; k++)
+                if (s_seenMask[k] == sig) { seen = true; break; }
+            if (!seen && s_seenCount < 8)
+            {
+                s_seenMask[s_seenCount++] = sig;
+                float rx[3]{}, ry[3]{};
+                uint32_t cStride = 0, cEndian = 0;
+                if (chosenSlot < kFetchSlots)
+                {
+                    cStride = program.vertexFetchStride[chosenSlot];
+                    const uint32_t* src = &r.values[gpu::kConstantBaseFetch + chosenSlot * 2];
+                    cEndian = src[1] & 3u;
+                    const uint32_t va = kernel::FromPhysical(src[0] & ~3u);
+                    const uint32_t declared = (src[1] >> 2) & 0xFFFFFFu;
+                    if (va && declared >= 3 * cStride && cStride >= 2)
+                    {
+                        const uint32_t* baseWords = reinterpret_cast<const uint32_t*>(guest::Base() + va);
+                        for (uint32_t v = 0; v < 3; v++)
+                        {
+                            rx[v] = std::bit_cast<float>(vk::rect_list::FromGuestWord(baseWords[v * cStride], cEndian));
+                            ry[v] = std::bit_cast<float>(vk::rect_list::FromGuestWord(baseWords[v * cStride + 1], cEndian));
+                        }
+                    }
+                }
+                LOGI("rect-diag: rects=%u pairs=%08X/%08X/%08X chosen=%u(s=%u,e=%u) turn0=%u v0=(%.2f,%.2f) v1=(%.2f,%.2f) v2=(%.2f,%.2f)",
+                     rectangles, program.vertexFetchPairs[0], program.vertexFetchPairs[1], program.vertexFetchPairs[2],
+                     chosenSlot, cStride, cEndian, unsigned(rectTurns[0]),
+                     rx[0], ry[0], rx[1], ry[1], rx[2], ry[2]);
+            }
+#endif
+        }
+
         // Where the vertex shaders load vertex data as it lies, every copy
         // is made in host byte order (shader::VertexOrder::Host).
         const bool hostOrder = vk::pipeline::HostOrderVertices();
@@ -669,7 +715,8 @@ namespace vk::renderer::detail
             if (type != 3) return true;                        // not a vertex fetch
             // The exchange a copy of this buffer is made with: none where
             // the shader makes it.
-            const uint32_t endian = hostOrder ? entry[1] & 3 : 0;
+            const uint32_t guestEndian = entry[1] & 3;
+            const uint32_t endian = hostOrder ? guestEndian : 0;
             const uint32_t declared = (entry[1] >> 2) & 0xFFFFFF;
             if (!declared) { entry[0] = 0; return true; }
             const uint32_t va = kernel::FromPhysical(entry[0] & ~3u);
@@ -696,8 +743,10 @@ namespace vk::renderer::detail
                 const uint32_t have = std::min(given * stride, declared);
                 std::memcpy(vertices, guest::Base() + va, have * 4);
                 for (uint32_t rect = 0; rect < rectangles; rect++)
-                    TurnRectangle(vertices, stride, rect),
-                    BuildFourthCorner(vertices, stride, rect, given + rect);
+                {
+                    vk::rect_list::ApplyTurn(vertices, stride, rect, rectTurns[rect]);
+                    vk::rect_list::BuildFourthCorner(vertices, stride, rect, given + rect, guestEndian);
+                }
                 CopyVertices(ArenaAt(at), reinterpret_cast<const uint8_t*>(vertices),
                              uint32_t(corners.size() * 4), endian);
                 if (g.drawRecord) NoteVertexWindow(guest::Base() + va, have * 4);

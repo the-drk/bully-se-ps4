@@ -45,15 +45,17 @@ namespace vk::renderer::detail
     // first resolve of a frame moves on to the next one; the rest of the frame
     // -- the second shadow cascade, the draws that sample it -- get that same
     // one back.
-    Resolved& ResolveCopyFor(uint32_t destination, bool depth)
+    Resolved& ResolveCopyFor(uint32_t destination, bool depth, VkFormat format)
     {
-        const size_t had = g.resolvedTo.size();
+        const uint32_t baseKey = ResolveKey(destination, depth);
+        const size_t had = g.resolvedLatest.size();
         const uint32_t page = (destination >> 12) & ((1u << 17) - 1);
         g.resolvedPages[page >> 6] |= 1ull << (page & 63);
-        ResolveRing& ring = g.resolvedTo[ResolveKey(destination, depth)];
+        ResolveRing& ring = g.resolvedTo[ResolveRingKey(destination, depth, uint32_t(format))];
+        g.resolvedLatest[baseKey] = &ring;
         // The first copy at this address: a fetch from there is no longer
         // answered by the texture cache (TexturesFor).
-        if (g.resolvedTo.size() != had) g.resolveDestinations++;
+        if (g.resolvedLatest.size() != had) g.resolveDestinations++;
         if (ring.frame != g.frames)
         {
             ring.frame = g.frames;
@@ -68,9 +70,9 @@ namespace vk::renderer::detail
     ResolveRing* ResolvedAt(const gpu::TextureFetch& fetch)
     {
         const bool depth = fetch.Format() == 22 || fetch.Format() == 23;
-        auto found = g.resolvedTo.find(ResolveKey(fetch.BaseAddress(), depth));
-        if (found == g.resolvedTo.end()) found = g.resolvedTo.find(ResolveKey(fetch.BaseAddress(), !depth));
-        return found == g.resolvedTo.end() ? nullptr : &found->second;
+        auto found = g.resolvedLatest.find(ResolveKey(fetch.BaseAddress(), depth));
+        if (found == g.resolvedLatest.end()) found = g.resolvedLatest.find(ResolveKey(fetch.BaseAddress(), !depth));
+        return found == g.resolvedLatest.end() ? nullptr : found->second;
     }
 
     void DestroyResolveVolume(Resolved& resolved)
@@ -112,9 +114,9 @@ namespace vk::renderer::detail
         // replaced.
         if (into.image)
         {
-            LOGI("renderer: %s resolve destination %ux%u (x%u) replaced by %ux%u%s",
-                depth ? "depth" : "colour", into.width, into.height, into.scale,
-                width, height, exact ? " (exact)" : "");
+            LOGI("renderer: %s resolve destination %ux%u (x%u, fmt=%d) replaced by %ux%u (fmt=%d)%s",
+                depth ? "depth" : "colour", into.width, into.height, into.scale, int(into.format),
+                width, height, int(format), exact ? " (exact)" : "");
             RetireBeforeDestroy(depth ? "a depth resolve destination" : "a colour resolve destination");
         }
         // The texture cache's set holds these views. Its own check -- the view
@@ -756,7 +758,7 @@ void vk::renderer::Resolve(const gpu::RegisterFile& r)
         // texels, and by a different amount as the view turned.
         const uint32_t destY = row + uint32_t(rect.offset.y);
 
-        Resolved& into = ResolveCopyFor(surfaceBase, true);
+        Resolved& into = ResolveCopyFor(surfaceBase, true, from->format);
         // Sized for the whole surface, so the lower half has somewhere to go.
         const uint32_t imageWidth = std::max(destX + width, std::min(destPitch.Pitch(), 4096u));
         const uint32_t imageHeight = std::max(destY + height,
@@ -980,7 +982,7 @@ void vk::renderer::Resolve(const gpu::RegisterFile& r)
                                       room(srcWidth, uint32_t(srcAt.x)) });
     const uint32_t height = std::min({ rect.extent.height, room(surfaceHeight, destY),
                                        room(srcHeight, uint32_t(srcAt.y)) });
-    Resolved& into = ResolveCopyFor(destBase, false);
+    Resolved& into = ResolveCopyFor(destBase, false, source->format);
     const bool firstThisFrame = into.writtenFrame != g.frames;
     if (!destination || !width || !height ||
         !MakeResolveImage(into, surfaceWidth, surfaceHeight, source->scale, source->format, false,
@@ -1003,8 +1005,8 @@ void vk::renderer::Resolve(const gpu::RegisterFile& r)
     const bully::TileDiag tileDiag = tiled ? bully::TakeTileDiag() : bully::TileDiag{};
     if (FrameTraceOn(g.frames, tiled && g.frames >= 1200 && destX == 0 && destY == 0))
     {
-        auto ringIt = g.resolvedTo.find(ResolveKey(destBase, false));
-        const uint32_t newest = ringIt != g.resolvedTo.end() ? ringIt->second.newest : 99u;
+        auto ringIt = g.resolvedLatest.find(ResolveKey(destBase, false));
+        const uint32_t newest = ringIt != g.resolvedLatest.end() ? ringIt->second->newest : 99u;
         bully::Trace("ft c f=%llu dst=%08X->%08X src=(%d,%d) da=(%u,%u) %ux%u sw=%ux%u(x%u/%u) s=%u cd=%llu p=%u win=%08X tl=%08X br=%08X clr=%u t=%d first=%d kp=%d n=%u wf=%llu dp=%u/%u/%u pr=%u ps=%u dps=%u bm=%llX bs=%llX sm=%llX ss=%llX",
                      (unsigned long long)g.frames, destination, destBase, srcAt.x, srcAt.y, destX, destY,
                      width, height, source->width, source->height, across, down, unsigned(source->samples),
@@ -1168,16 +1170,16 @@ namespace
 void vk::renderer::Swap(uint32_t frontBuffer, [[maybe_unused]] void (*deliver)(uint32_t tag, uint64_t samples))
 {
     if (!g.device) return;
-    auto found = g.resolvedTo.find(frontBuffer & ~0xFFFu);
-    if (found == g.resolvedTo.end()) return;
-    Resolved& frame = found->second.copies[found->second.newest];
+    auto found = g.resolvedLatest.find(frontBuffer & ~0xFFFu);
+    if (found == g.resolvedLatest.end()) return;
+    Resolved& frame = found->second->copies[found->second->newest];
     if (!frame.image || frame.depth) return;
 #if defined(BULLY_TITLE)
     ReportTiles(g.frames);
     bully::ResetPm4PredEvents();
     if (FrameTraceOn(g.frames, false))
     {
-        const ResolveRing& ring = found->second;
+        const ResolveRing& ring = *found->second;
         bully::Trace("ft swap f=%llu front=%08X %ux%u wf=%llu newest=%u c=[%llu,%llu,%llu]",
                      (unsigned long long)g.frames, frontBuffer & ~0xFFFu, frame.width, frame.height,
                      (unsigned long long)frame.writtenFrame, ring.newest,

@@ -69,4 +69,24 @@ PPC_FUNC(__imp__RtlRaiseException)
 
     LOGW("RtlRaiseException: code %08X, flags %08X, %u parameters, address %08X: no handler, returning",
          code, uint32_t(record[1]), params, uint32_t(record[3]));
+
+    // An MSVC C++ throw: {magic, object, ThrowInfo}. Name the type and the
+    // caller, as the call returning here is normally followed by a crash.
+    if (code == 0xE06D7363u && params >= 3)
+    {
+        const auto word = [](uint32_t at) {
+            return at >= 0x80000000u && at < 0xC0000000u ? uint32_t(*GuestPtr<const be32>(at)) : 0u;
+        };
+        const uint32_t object = record[6], info = record[7];
+        const uint32_t type = word(word(word(info + 12) + 4) + 4);
+        std::string name;
+        if (type >= 0x80000000u && type < 0xBFFFFF00u)
+        {
+            const auto* text = GuestPtr<const uint8_t>(type + 8);
+            for (uint32_t i = 0; i < 80 && text[i]; i++)
+                name += (text[i] >= 32 && text[i] < 127) ? char(text[i]) : '?';
+        }
+        LOGW("C++ throw: type=%s lr=%08X object=%08X words=%08X %08X %08X",
+             name.c_str(), uint32_t(ctx.lr), object, word(object), word(object + 4), word(object + 8));
+    }
 }

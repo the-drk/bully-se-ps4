@@ -542,6 +542,30 @@ namespace vk::renderer::detail
         return std::min(program.constantsRead, 256u);
     }
 
+    // BuildFourthCorner takes the second vertex for the right angle. The console
+    // takes it from the rectangle's shape, so turn the three round (which keeps
+    // the winding) when the first two floats say another one has it. Anything
+    // that is not plainly an upright rectangle is left as given.
+    void TurnRectangle(uint32_t* vertices, uint32_t stride, uint32_t rect)
+    {
+        if (stride < 2) return;
+        uint32_t* first = vertices + rect * 3 * stride;
+        float x[3], y[3];
+        for (uint32_t i = 0; i < 3; i++)
+        {
+            x[i] = std::bit_cast<float>(__builtin_bswap32(first[i * stride]));
+            y[i] = std::bit_cast<float>(__builtin_bswap32(first[i * stride + 1]));
+        }
+        const auto corner = [&](uint32_t at) {
+            const uint32_t n = (at + 1) % 3, p = (at + 2) % 3;
+            return (x[at] == x[n] && y[at] == y[p] && y[at] != y[n] && x[at] != x[p]) ||
+                   (y[at] == y[n] && x[at] == x[p] && x[at] != x[n] && y[at] != y[p]);
+        };
+        if (corner(1)) return;
+        if (corner(0)) std::rotate(first, first + 2 * stride, first + 3 * stride);   // c a b
+        else if (corner(2)) std::rotate(first, first + stride, first + 3 * stride);  // b c a
+    }
+
     // Xenos takes three corners of a rectangle and works out the fourth as
     // v0 + v2 - v1. The data is still in the guest's byte order here, and a field
     // that is the same at all three corners -- a packed colour, most often -- is
@@ -672,6 +696,7 @@ namespace vk::renderer::detail
                 const uint32_t have = std::min(given * stride, declared);
                 std::memcpy(vertices, guest::Base() + va, have * 4);
                 for (uint32_t rect = 0; rect < rectangles; rect++)
+                    TurnRectangle(vertices, stride, rect),
                     BuildFourthCorner(vertices, stride, rect, given + rect);
                 CopyVertices(ArenaAt(at), reinterpret_cast<const uint8_t*>(vertices),
                              uint32_t(corners.size() * 4), endian);

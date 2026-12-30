@@ -913,6 +913,26 @@ namespace
             break;
         }
 
+        case PM4_EVENT_WRITE_EXT:
+        {
+            // { initiator, address }: the screen extent of the draws before,
+            // which D3D's tiling picks each draw's bins from. Left unwritten,
+            // the title reads whatever the memory held. Not measured here:
+            // the whole screen is reported, as Xenia does, so no tile is
+            // dropped. Six big-endian halves: x, y and z, min then max, x and
+            // y in units of 8 pixels.
+            if (count < 2) break;
+            s.Next();
+            const uint32_t address = s.Next();
+            static bool told = false;
+            if (!told) { told = true; LOGI("gpu: screen extent event, record at %08X", address); }
+            constexpr uint32_t kWhole = 0x2000 >> 3;
+            WritePhysical(address, kWhole);
+            WritePhysical((address & ~3u) + 4, kWhole);
+            WritePhysical((address & ~3u) + 8, 1);
+            break;
+        }
+
         case PM4_EVENT_WRITE_ZPD:
             // Unlike the other event writes this one carries only the event
             // initiator: the record's address is a register.

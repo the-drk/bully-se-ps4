@@ -29,6 +29,59 @@
 
 namespace vk::renderer::detail
 {
+#if defined(BULLY_TITLE)
+    // 0 = original behaviour, 1 = colour, 2 = depth, 3 = both.
+    static uint32_t ResolveHistoryMode()
+    {
+        static const uint32_t mode = uint32_t(env::Number("BULLY_RESOLVE_HISTORY", 1)) & 3u;
+        return mode;
+    }
+
+    static bool ResetTiledHistory(bool depth, bool tiled, bool first)
+    {
+        return tiled && first && (ResolveHistoryMode() & (depth ? 2u : 1u));
+    }
+
+    static void ClearTiledHistory(Resolved& into, uint32_t destination)
+    {
+        const VkImageAspectFlags aspects = into.depth ? kDepthAspects : VK_IMAGE_ASPECT_COLOR_BIT;
+        const bool hadContents = into.writtenFrame != UINT64_MAX;
+        const VkImage image = into.image;
+        const VkImageSubresourceRange range{ aspects, 0, 1, 0, 1 };
+        RecordBarrier(image, aspects,
+                      hadContents ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED,
+                      VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                      hadContents ? VK_ACCESS_SHADER_READ_BIT : 0, VK_ACCESS_TRANSFER_WRITE_BIT,
+                      ReadStages(), VK_PIPELINE_STAGE_TRANSFER_BIT);
+        if (into.depth)
+        {
+            const VkClearDepthStencilValue value{ 0.0f, 0 };
+            Record([=](VkCommandBuffer command) {
+                vkCmdClearDepthStencilImage(command, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &value, 1, &range);
+            });
+        }
+        else
+        {
+            const VkClearColorValue value{};
+            Record([=](VkCommandBuffer command) {
+                vkCmdClearColorImage(command, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &value, 1, &range);
+            });
+        }
+        // Restore the layout expected by the existing resolve path. Order
+        // the clear before the subsequent tile transfer writes.
+        RecordBarrier(image, aspects, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                      VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                      VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT,
+                      VK_PIPELINE_STAGE_TRANSFER_BIT, ReadStages() | VK_PIPELINE_STAGE_TRANSFER_BIT);
+        static uint32_t logged[2]{};
+        if (logged[into.depth ? 1 : 0]++ < 8)
+            LOGI("resolve-history mode=%u %s reset f=%llu dst=%08X prior=%llu %ux%u",
+                 ResolveHistoryMode(), into.depth ? "depth" : "colour",
+                 (unsigned long long)g.frames, destination,
+                 (unsigned long long)into.writtenFrame, into.width, into.height);
+    }
+#endif
+
     // A resolve is a copy in the command stream and nothing more, so it does
     // not end the submission: a frame is submitted once, when it is presented.
     // Ending one at every resolve spent a frame slot on each -- six a frame --
@@ -856,7 +909,14 @@ void vk::renderer::Resolve(const gpu::RegisterFile& r)
 #endif
         width = std::min(width, into.width > destX ? into.width - destX : 0u);
         height = std::min(height, into.height > destY ? into.height - destY : 0u);
-        const bool keep = into.writtenFrame == g.frames || (tiled && into.writtenFrame != UINT64_MAX);
+        bool keep = into.writtenFrame == g.frames || (tiled && into.writtenFrame != UINT64_MAX);
+#if defined(BULLY_TITLE)
+        if (ResetTiledHistory(true, tiled, firstThisFrame))
+        {
+            ClearTiledHistory(into, surfaceBase);
+            keep = true;
+        }
+#endif
         into.writtenFrame = g.frames;
         // The second cascade keeps the first: it comes out of the layout the
         // first left it in rather than out of UNDEFINED, which may discard.
@@ -1041,7 +1101,14 @@ void vk::renderer::Resolve(const gpu::RegisterFile& r)
         SubmitIfFilling();
         return;
     }
-    const bool keepPrior = !firstThisFrame || (tiled && into.writtenFrame != UINT64_MAX);
+    bool keepPrior = !firstThisFrame || (tiled && into.writtenFrame != UINT64_MAX);
+#if defined(BULLY_TITLE)
+    if (ResetTiledHistory(false, tiled, firstThisFrame))
+    {
+        ClearTiledHistory(into, destBase);
+        keepPrior = true;
+    }
+#endif
 #if defined(BULLY_TITLE)
     const bully::TileDiag tileDiag = tiled ? bully::TakeTileDiag() : bully::TileDiag{};
     if (FrameTraceOn(g.frames, tiled && g.frames >= 1200 && destX == 0 && destY == 0))

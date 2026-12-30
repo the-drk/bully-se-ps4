@@ -167,12 +167,18 @@ int main()
         Check(g_ovCalls == 1 && uint32_t(*reinterpret_cast<be32*>(&memory[0x300])) == 0x103u,
               "GetOverlappedResult(bWait=0) returns without waiting");
 
-        // ov.hEvent != 0 delegates directly without spinning in the hook.
+        // An event left set must not end the wait while the read is pending.
         put32(0x300 + 16, 0x000100E4u);
+        std::thread decompEv([&] {
+            std::this_thread::sleep_for(std::chrono::milliseconds(15));
+            __atomic_store_n(reinterpret_cast<uint32_t*>(base + kOv), 0u, __ATOMIC_RELEASE);
+        });
         ctx.r6.u64 = 1;
         sub_828BD288(ctx, base);
-        Check(g_ovCalls == 2 && uint32_t(*reinterpret_cast<be32*>(&memory[0x300])) == 0x103u,
-              "GetOverlappedResult(hEvent!=0) delegates immediately");
+        decompEv.join();
+        Check(g_ovCalls == 2 && uint32_t(*reinterpret_cast<be32*>(&memory[0x300])) == 0u,
+              "GetOverlappedResult(hEvent!=0) waits for completion too");
+        put32(0x300 + 0, 0x103u);
 
         // bWait != 0 and ov.hEvent == 0 waits until ov.Internal != 0x103.
         put32(0x300 + 16, 0u);

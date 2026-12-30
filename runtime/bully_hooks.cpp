@@ -8,6 +8,7 @@
 #include "guest.h"
 #include "log.h"
 
+#include <unistd.h>
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
@@ -786,22 +787,30 @@ PPC_FUNC(sub_8258F5B8)
 PPC_FUNC_IMPL(__imp__sub_828BD288);
 
 // GetOverlappedResult(hFile, lpOverlapped, lpNumberOfBytesTransferred, bWait).
-// When ov.hEvent is null, XDK waits on hFile; our kernel treats non-Dispatcher
-// file handles as AlwaysSignalled, so WaitForSingleObject(hFile) returns
-// immediately while XCompress (guest thread 11) is still decompressing into
-// the caller's buffer. Wait until ov.Internal leaves STATUS_PENDING (0x103).
+// The XDK waits once, on ov.hEvent or else hFile, and does not look at
+// ov.Internal again. A file handle is AlwaysSignalled here, and an event can
+// still be set from an earlier request, so the wait returns while XCompress
+// (guest thread 11) is still decompressing into the caller's buffer. Wait
+// until ov.Internal leaves STATUS_PENDING (0x103), with or without an event.
 PPC_FUNC(sub_828BD288)
 {
     const uint32_t hFile = ctx.r3.u32;
     const uint32_t ov = ctx.r4.u32;
     const uint32_t bWait = ctx.r6.u32;
+    // The marker file goes back to leaving event requests to the guest, to
+    // compare the two without a rebuild.
+    static const bool skipEvents = access("/data/bully-se-ps4/no-read-wait", F_OK) == 0;
     if (bWait != 0 && ov >= 0x80000000u && ov < 0xBFFFFFE0u)
     {
         const uint32_t* internal = reinterpret_cast<const uint32_t*>(base + ov);
-        const uint32_t* hEvent = reinterpret_cast<const uint32_t*>(base + ov + 16u);
-        if (__atomic_load_n(hEvent, __ATOMIC_ACQUIRE) == 0 &&
+        const uint32_t hEvent = *reinterpret_cast<const be32*>(base + ov + 16u);
+        if (!(skipEvents && hEvent != 0) &&
             __builtin_bswap32(__atomic_load_n(internal, __ATOMIC_ACQUIRE)) == 0x103u)
         {
+            // However short the wait, say that a request was still pending.
+            static std::atomic<uint32_t> s_pendingLogs{0};
+            if (s_pendingLogs.fetch_add(1, std::memory_order_relaxed) < 32)
+                LOGI("ovpending 828BD288: h=%08X ev=%08X ov=%08X lr=%08X", hFile, hEvent, ov, uint32_t(ctx.lr));
             const auto start = std::chrono::steady_clock::now();
             auto nextLog = start + std::chrono::seconds(2);
             uint32_t logs = 0;
@@ -816,10 +825,10 @@ PPC_FUNC(sub_828BD288)
                     ++logs;
                     nextLog = now + std::chrono::seconds(2);
                     const uint32_t bytes = *reinterpret_cast<const be32*>(base + ov + 4u);
-                    LOGW("ovwait 828BD288: h=%08X ov=%08X bytes=%u elapsed=%lldms lr=%08X",
-                         hFile, ov, bytes, (long long)elapsedMs, uint32_t(ctx.lr));
-                    bully::Trace("ovwait 828BD288: h=%08X ov=%08X bytes=%u elapsed=%lldms lr=%08X",
-                                 hFile, ov, bytes, (long long)elapsedMs, uint32_t(ctx.lr));
+                    LOGW("ovwait 828BD288: h=%08X ev=%08X ov=%08X bytes=%u elapsed=%lldms lr=%08X",
+                         hFile, hEvent, ov, bytes, (long long)elapsedMs, uint32_t(ctx.lr));
+                    bully::Trace("ovwait 828BD288: h=%08X ev=%08X ov=%08X bytes=%u elapsed=%lldms lr=%08X",
+                                 hFile, hEvent, ov, bytes, (long long)elapsedMs, uint32_t(ctx.lr));
                 }
             }
             const auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -831,10 +840,10 @@ PPC_FUNC(sub_828BD288)
                 static std::atomic<uint32_t> s_doneLogs{0};
                 if (s_doneLogs.fetch_add(1, std::memory_order_relaxed) < 128)
                 {
-                    LOGI("ovdone 828BD288: h=%08X ov=%08X st=%08X bytes=%u elapsed=%lldms lr=%08X",
-                         hFile, ov, st, bytes, (long long)elapsedMs, uint32_t(ctx.lr));
-                    bully::Trace("ovdone 828BD288: h=%08X ov=%08X st=%08X bytes=%u elapsed=%lldms lr=%08X",
-                                 hFile, ov, st, bytes, (long long)elapsedMs, uint32_t(ctx.lr));
+                    LOGI("ovdone 828BD288: h=%08X ev=%08X ov=%08X st=%08X bytes=%u elapsed=%lldms lr=%08X",
+                         hFile, hEvent, ov, st, bytes, (long long)elapsedMs, uint32_t(ctx.lr));
+                    bully::Trace("ovdone 828BD288: h=%08X ev=%08X ov=%08X st=%08X bytes=%u elapsed=%lldms lr=%08X",
+                                 hFile, hEvent, ov, st, bytes, (long long)elapsedMs, uint32_t(ctx.lr));
                 }
             }
         }

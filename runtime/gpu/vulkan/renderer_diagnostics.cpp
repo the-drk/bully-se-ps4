@@ -18,6 +18,10 @@
 #include <filesystem>
 #include <thread>
 #include <utility>
+#ifdef MW3_PS4_BOOT
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 #ifdef MW2_HAVE_VULKAN
 
@@ -720,6 +724,16 @@ namespace vk::renderer::detail
     // lost the picture. The frame is submitted and waited for at each.
     bool DumpingResolves()
     {
+#ifdef MW3_PS4_BOOT
+        // The PS4 package is built without diagnostics, so a marker file turns
+        // this on: every resolve of one frame in 600 goes to .../dumps.
+        static const bool marked = [] {
+            if (access("/data/bully-se-ps4/dump-frames", F_OK) != 0) return false;
+            mkdir("/data/bully-se-ps4/dumps", 0777);
+            return true;
+        }();
+        if (marked) return (g.frames + 1) % 600 == 0;
+#endif
         if constexpr (!diag::kOn) return false;
         static const bool on = diag::Flag("MW2_DUMP_RESOLVES");
         return on && FrameDumpDirectory() && ((g.frames + 1) % FrameDumpEvery()) == 0 && FrameDumpDue();

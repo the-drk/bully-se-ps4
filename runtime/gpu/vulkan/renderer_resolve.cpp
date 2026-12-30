@@ -845,7 +845,7 @@ void vk::renderer::Resolve(const gpu::RegisterFile& r)
             return;
         }
 #if defined(BULLY_TITLE)
-        if (FrameTraceOn(g.frames, tiled && g.frames >= 1200 && destX == 0 && destY == 0))
+        if (FrameTraceOn(g.frames, false))
             bully::Trace("ft d f=%llu dst=%08X->%08X src=(%d,%d) da=(%u,%u) %ux%u sw=%ux%u p=%u win=%08X tl=%08X br=%08X clr=%u t=%d first=%d wf=%llu",
                          (unsigned long long)g.frames, destination, surfaceBase, srcAt.x, srcAt.y, destX, destY,
                          width, height, from->width, from->height, destPitch.Pitch(), winReg, rawTL.value, rawBR.value,
@@ -878,6 +878,8 @@ void vk::renderer::Resolve(const gpu::RegisterFile& r)
                      (unsigned long long)from->draws);
             }
 #endif
+            // Suppressing the copy must still honour the guest's source clears.
+            ClearAfterResolve(r, control);
             Skip("dummy depth resolve overwrite");
             SubmitIfFilling();
             return;
@@ -1111,15 +1113,16 @@ void vk::renderer::Resolve(const gpu::RegisterFile& r)
 #endif
 #if defined(BULLY_TITLE)
     const bully::TileDiag tileDiag = tiled ? bully::TakeTileDiag() : bully::TileDiag{};
-    if (FrameTraceOn(g.frames, tiled && g.frames >= 1200 && destX == 0 && destY == 0))
+    if (FrameTraceOn(g.frames, tiled && firstThisFrame && source->colourDrawsThisFrame >= 250))
     {
         auto ringIt = g.resolvedLatest.find(ResolveKey(destBase, false));
         const uint32_t newest = ringIt != g.resolvedLatest.end() ? ringIt->second->newest : 99u;
-        bully::Trace("ft c f=%llu dst=%08X->%08X src=(%d,%d) da=(%u,%u) %ux%u sw=%ux%u(x%u/%u) s=%u cd=%llu p=%u win=%08X tl=%08X br=%08X clr=%u t=%d first=%d kp=%d n=%u wf=%llu dp=%u/%u/%u pr=%u ps=%u dps=%u bm=%llX bs=%llX sm=%llX ss=%llX",
+        bully::Trace("ft c f=%llu dst=%08X->%08X src=(%d,%d) da=(%u,%u) %ux%u sw=%ux%u(x%u/%u) s=%u cd=%llu p=%u win=%08X tl=%08X br=%08X clr=%u zclr=%u ztile=%u t=%d first=%d kp=%d n=%u wf=%llu dp=%u/%u/%u pr=%u ps=%u dps=%u bm=%llX bs=%llX sm=%llX ss=%llX",
                      (unsigned long long)g.frames, destination, destBase, srcAt.x, srcAt.y, destX, destY,
                      width, height, source->width, source->height, across, down, unsigned(source->samples),
                      (unsigned long long)source->colourDrawsThisFrame, destPitch.Pitch(), winReg,
-                     rawTL.value, rawBR.value, control.ClearsColor() ? 1u : 0u, tiled ? 1 : 0, firstThisFrame ? 1 : 0,
+                     rawTL.value, rawBR.value, control.ClearsColor() ? 1u : 0u, control.ClearsDepth() ? 1u : 0u,
+                     gpu::DepthInfo{ r[gpu::RB_DEPTH_INFO] }.BaseTile(), tiled ? 1 : 0, firstThisFrame ? 1 : 0,
                      keepPrior ? 1 : 0, newest, (unsigned long long)into.writtenFrame,
                      tileDiag.drawPkts, tileDiag.drawColour, tileDiag.drawOther,
                      tileDiag.predRun, tileDiag.predSkip, tileDiag.drawPredSkip,

@@ -151,6 +151,9 @@ namespace vk::renderer::detail
         uint64_t draws = 0, presented = 0;
         // Colour draws this frame; a multisampled target with any is the world pass.
         uint64_t colourDrawsThisFrame = 0;
+#if defined(BULLY_TITLE)
+        uint64_t sceneUseFrame = UINT64_MAX; // first pass or explicit clear
+#endif
         // How many presented frames drew colour into this target at all. A
         // surface the title fills every frame and one it fills every third
         // are the same total and a different picture.
@@ -1302,6 +1305,9 @@ namespace vk::renderer::detail
     void ResolveDepthInto(Target& target, VkOffset2D at, uint32_t width, uint32_t height,
                           VkImage into, VkImageView intoView, VkImageLayout before, VkPipelineStageFlags usedBy,
                           VkImageLayout after, VkAccessFlags readAs, VkPipelineStageFlags readBy);
+#if defined(BULLY_TITLE)
+    void PrepareSceneTargets(Target& colour, Target& depth, const TargetKey& colourKey, uint32_t depthBase);
+#endif
     void ClearAliasedDepth(uint32_t fromTile, uint32_t endTile, float depth, uint32_t stencil);
     // How many colour images a depth-only rectangle cleared, whole and in part; `anew`, those
     // of the whole ones the rule before this one left (State::coloursClearedAnew).

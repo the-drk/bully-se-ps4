@@ -2,6 +2,10 @@
 // rendering instances they are drawn in, and clearing them.
 #include "renderer_state.h"
 #include "edram_clear.h"
+#if defined(BULLY_TITLE)
+#include "bully_scene.h"
+#include <cstdio>
+#endif
 #include "../../log.h"
 
 #include <algorithm>
@@ -314,10 +318,65 @@ namespace vk::renderer::detail
         }
     }
 
+#if defined(BULLY_TITLE)
+    void PrepareSceneTargets(Target& colour, Target& depth, const TargetKey& colourKey, uint32_t depthBase)
+    {
+        static const uint32_t mode = [] {
+            uint32_t bits = uint32_t(env::Number("BULLY_SCENE_CLEAR", bully::scene::All)) & bully::scene::All;
+#ifdef MW3_PS4_BOOT
+            if (auto* file = std::fopen("/data/bully-se-ps4/scene-clear.txt", "r"))
+            {
+                const int digit = std::fgetc(file);
+                std::fclose(file);
+                if (digit >= '0' && digit <= '7') bits = uint32_t(digit - '0');
+            }
+#endif
+            LOGI("scene-clear: mode=%u", bits);
+            return bits;
+        }();
+        // LOAD is needed between passes and on recorder resumes. Only discard
+        // previous-frame contents before the first use of each actual image.
+        const auto prepare = [&](Target& target, uint32_t base) {
+            const uint32_t rows = bully::scene::ClearRows(mode, base, colourKey.pitch, colourKey.samples,
+                                                         target.depth, target.sceneUseFrame, g.frames);
+            target.sceneUseFrame = g.frames;
+            if (!rows || colour.format != VK_FORMAT_R8G8B8A8_UNORM ||
+                (target.depth && target.depthClearedIn == g.frames)) return;
+            EndPass();
+            VkClearValue value{};
+            if (target.depth) value.depthStencil = { 0.0f, 0 }; // reversed Z
+            const VkExtent2D area{ std::min(target.width, colourKey.pitch) * target.scale,
+                                   std::min(target.height, rows) * target.scale };
+            if (!ClearArea(target, value, { { 0, 0 }, area })) return;
+            if (target.depth)
+            {
+                target.depthClearZ = 0.0f;
+                target.depthClearStencil = 0;
+                target.depthClearedIn = g.frames;
+            }
+            static uint32_t reported = 0;
+            const uint32_t bit = target.depth ? bully::scene::TileDepth :
+                (colourKey.samples ? bully::scene::TileColour : bully::scene::Composite);
+            if (!(reported & bit))
+            {
+                reported |= bit;
+                LOGI("scene-clear: %s tile=%u area=%ux%u samples=%u mode=%u",
+                     target.depth ? "depth" : "colour", base, area.width, area.height,
+                     unsigned(target.samples), mode);
+            }
+        };
+        prepare(colour, colourKey.baseTile);
+        prepare(depth, depthBase);
+    }
+#endif
+
     // A colour target filled with one value, outside any pass. `packed` is
     // the colour as the 8_8_8_8 family stores it (ColourOf).
     void ClearColour(Target& target, uint32_t packed)
     {
+#if defined(BULLY_TITLE)
+        target.sceneUseFrame = g.frames;
+#endif
         const VkClearColorValue value = [&]() { VkClearColorValue c{}; edram_clear::UnpackAliasedClearColor(uint32_t(target.format), packed, c.float32); return c; }();
         {
             VkClearValue clear{};
@@ -394,6 +453,9 @@ namespace vk::renderer::detail
                 VkClearValue value{};
                 edram_clear::UnpackAliasedClearColor(uint32_t(target.format), packed, value.color.float32);
                 if (!ClearArea(target, value, { { 0, 0 }, { width * target.scale, height * target.scale } })) continue;
+#if defined(BULLY_TITLE)
+                target.sceneUseFrame = g.frames;
+#endif
                 cleared.part++;
             }
             PassTimesMark("colour cleared by the title's idiom %ux%u of %ux%u %ux", width * target.scale,
@@ -1013,6 +1075,9 @@ namespace vk::renderer::detail
                                                      surface.MsaaSamples(),
                                                      PassScale(r[gpu::RB_DEPTH_INFO], surface.MsaaSamples()))))
             {
+#if defined(BULLY_TITLE)
+                target->sceneUseFrame = g.frames;
+#endif
                 // The stored value is 24-bit depth with stencil in the low byte.
                 const uint32_t packed = r[gpu::RB_DEPTH_CLEAR];
                 VkClearDepthStencilValue value{ float(packed >> 8) / float(0xFFFFFF),

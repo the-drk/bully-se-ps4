@@ -292,10 +292,14 @@ namespace vk::renderer::detail
                                                                   newest->gammaView != VK_NULL_HANDLE, newest->depth,
                                                                   volume);
                 const bool undone = readBack && undoes;
-                const uint64_t key = ResolveKey(fetch.BaseAddress(), newest->depth) |
-                                     (uint64_t(ring->newest + 1) << 32) |
-                                     (uint64_t(linearise && !undone ? 1 : 0) << 34) |
-                                     (uint64_t(volume ? 1 : 0) << 35);
+                // Separate format rings can have the same slot at one address.
+                // Keep their descriptors distinct while earlier draws are pending.
+                // Fetch addresses are page aligned, with bit 0 reserved for depth.
+                static_assert(kFrameSlots <= 3);
+                const uint64_t key = ResolveRingKey(fetch.BaseAddress(), newest->depth, uint32_t(newest->format)) |
+                                     (uint64_t(ring->newest + 1) << 1) |
+                                     (uint64_t(linearise && !undone) << 3) |
+                                     (uint64_t(volume) << 4);
                 ids[slot] = volume
                     ? vk::textures::Adopt(key, newest->volumeView, fetch, fetch.Width() * newest->scale,
                                           fetch.Height() * newest->scale, newest->volumeDepth)
@@ -1258,6 +1262,9 @@ void vk::renderer::detail::DrawInSlot(const gpu::RegisterFile& r, const DrawCall
                  depthInfo.BaseTile(), unsigned(depthTarget->samples),
                  (unsigned long long)depthTarget->draws,
                  depthTarget->depthClearedIn == g.frames ? "this frame" : "not this frame");
+#if defined(BULLY_TITLE)
+        PrepareSceneTargets(*colourTarget, *depthTarget, passColourKey, depthInfo.BaseTile());
+#endif
         depthTarget->depthEmpty = false;
         g.currentColourKey = passColourKey;
         BeginRendering(*colourTarget, *depthTarget, passWidth, passHeight);

@@ -268,6 +268,31 @@ namespace
         return hash;
     }
 
+    // A large file can still be arriving when the game starts to parse it: the
+    // 2026-12-30 runs show a 7 MB NIF changing during its own load, with no new
+    // cdread. Start only once the buffer has stayed the same for a while.
+    void SettleNif(const uint8_t* base, uint32_t buf, uint32_t size)
+    {
+        constexpr auto kQuiet = std::chrono::milliseconds(200);
+        constexpr auto kLimit = std::chrono::seconds(10);
+        const auto start = std::chrono::steady_clock::now();
+        auto changedAt = start;
+        uint64_t last = NifHash(base, buf, size);
+        uint32_t changes = 0;
+        for (;;)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            const uint64_t hash = NifHash(base, buf, size);
+            const auto now = std::chrono::steady_clock::now();
+            if (hash != last) { last = hash; changedAt = now; ++changes; }
+            if (now - changedAt >= kQuiet || now - start >= kLimit) break;
+        }
+        const long long ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - start).count();
+        LOGI("nif settle: buf=%08X size=%u changes=%u waited=%lldms", buf, size, changes, ms);
+        bully::Trace("nif settle: buf=%08X size=%u changes=%u waited=%lldms", buf, size, changes, ms);
+    }
+
     // A lost NIF parse ends in a 64 MB allocation and a write through null.
     // Zero what is left of the file, so every later count and size reads as 0.
     void AbandonNif(uint8_t* base)
@@ -362,6 +387,9 @@ PPC_FUNC(sub_826B7E38)
     t_nif = { ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, 0 };
     t_nif.reads = g_readCount.load(std::memory_order_relaxed);
     t_nif.ntReads = bully::g_ntReadCount.load(std::memory_order_relaxed);
+    if (t_nifDepth == 0 && t_nif.size >= 0x100000u && t_nif.buf >= 0x80000000u &&
+        t_nif.buf < 0xC0000000u && t_nif.size <= 0x2000000u && t_nif.size <= 0xC0000000u - t_nif.buf)
+        SettleNif(base, t_nif.buf, t_nif.size);
     t_nif.hash = NifHash(base, t_nif.buf, t_nif.size);
     if (t_nifDepth == 0 && t_nif.buf >= 0x80000000u && t_nif.buf < 0xC0000000u &&
         t_nif.size <= 0x800000u && t_nif.size <= 0xC0000000u - t_nif.buf)

@@ -60,8 +60,8 @@ PPCFunc* FakeLookup(uint32_t address) { return address == 0x82100000u ? KnownFun
 
 int main()
 {
-    // Only the first 64 KB at 0x80000000 is ever touched; bias the base to it.
-    std::vector<uint8_t> memory(0x10000);
+    // Only the first 3 MB at 0x80000000 is ever touched; bias the base to it.
+    std::vector<uint8_t> memory(0x300000);
     uint8_t* base = reinterpret_cast<uint8_t*>(reinterpret_cast<uintptr_t>(memory.data()) - 0x80000000u);
     auto put16 = [&](uint32_t at, uint16_t v) { *reinterpret_cast<be16*>(&memory[at]) = v; };
     auto put32 = [&](uint32_t at, uint32_t v) { *reinterpret_cast<be32*>(&memory[at]) = v; };
@@ -298,6 +298,22 @@ int main()
         g_insideNif = nullptr;
         Check(memory[0x9000u + pos - 1] == 0xAB, "read part of the NIF kept");
         Check(memory[0x9000u + pos] == 0 && memory[0x9000u + size - 1] == 0, "rest of the NIF zeroed");
+    }
+
+    // A large NIF still being written is not parsed until it stops changing.
+    {
+        static bool sawLast = false;
+        g_insideNif = [](PPCContext&, uint8_t* b) { sawLast = b[0x80100000u + 0x0FFFF8u] == 0x5A; };
+        std::thread writer([&] {
+            std::this_thread::sleep_for(std::chrono::milliseconds(60));
+            __atomic_store_n(&memory[0x100000u + 0x0FFFF8u], uint8_t(0x5A), __ATOMIC_RELEASE);
+        });
+        PPCContext c{};
+        c.r3.u64 = 0x80008000u; c.r4.u64 = 0x80100000u; c.r5.u64 = 0x100000u;
+        sub_826B7E38(c, base);
+        writer.join();
+        g_insideNif = nullptr;
+        Check(sawLast, "large NIF parsed after its buffer settled");
     }
 
     return g_failures != 0;
